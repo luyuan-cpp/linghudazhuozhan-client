@@ -1,0 +1,24 @@
+/[Ll]ibrary/
+/[Tt]emp/
+/[Oo]bj/
+/[Bb]uild/
+/[Bb]uilds/
+/[Ll]ogs/
+/[Uu]ser[Ss]ettings/
+/.vs/
+/.vscode/
+*.csproj
+*.sln
+*.user
+*.pidb
+*.booproj
+*.svd
+*.pdb
+*.mdb
+*.opendb
+*.VC.db
+# Runtime art is synced on demand from the LFS art submodule (zero duplicate binaries in client repo)
+/Assets/Art/
+/Assets/Art.meta
+/Assets/Resources/LinghuArtRegistry.asset
+/Assets/Resources/LinghuArtRegistry.asset.meta
