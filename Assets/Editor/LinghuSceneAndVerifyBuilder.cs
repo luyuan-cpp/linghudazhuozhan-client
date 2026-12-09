@@ -35,7 +35,11 @@ namespace Linghu.Editor
             public bool fairplay_p2w_guard_blocked;
             public bool fairplay_gacha_guard_blocked;
             public bool fairplay_interstitial_blocked;
+            public bool fairplay_choicebox_gacha_blocked;
+            public bool fairplay_pvp_revive_ad_blocked;
+            public bool fairplay_dual_affix_asymmetric_blocked;
             public bool json_roundtrip_ok;
+            public bool extended_dto_roundtrip_ok;
             public bool event_system_present;
             public long cdn_boot_bytes;
             public bool cdn_boot_under_4mib;
@@ -187,8 +191,14 @@ namespace Linghu.Editor
                 report.fairplay_gacha_guard_blocked = !LinghuFairPlayGuard.ValidateShopItem(
                     new ShopItemDto { item_id = "bad_box", price_jade = 50, combat_bonus = 0, is_gacha = true }, out _);
                 report.fairplay_interstitial_blocked = !LinghuFairPlayGuard.ValidateAdRequest("forced_interstitial", out _);
+                report.fairplay_choicebox_gacha_blocked = !LinghuFairPlayGuard.ValidateChoiceBox(
+                    new ChoiceBoxDefDto { box_id = "bad_cb", price_jade = 120, is_gacha = true, candidate_ids = new[] { "a", "b" } }, "a", out _);
+                report.fairplay_pvp_revive_ad_blocked = !LinghuFairPlayGuard.ValidateAdSlot("voluntary_rewarded", "coop_revive_once", "classic_pvp", out _);
+                report.fairplay_dual_affix_asymmetric_blocked = !LinghuFairPlayGuard.ValidateDualAffix(
+                    new AffixDefDto { affix_id = "speed_festival", symmetric = true },
+                    new AffixDefDto { affix_id = "bad_pay_boost", symmetric = false }, out _);
 
-                // 6) Verify JsonUtility roundtrip for flat DTOs
+                // 6) Verify JsonUtility roundtrip for flat DTOs (core + extended fair-play models)
                 var sampleSnap = new BattleSnapshotDto
                 {
                     type = "snapshot",
@@ -196,10 +206,31 @@ namespace Linghu.Editor
                     room_id = "lhroom_verify",
                     mode = "coop_expedition",
                     affix = "chain_fire",
+                    secondary_affix = "speed_festival",
+                    expedition_chapter = "ch2_clockwork_kiln",
                     team_resonance_skin = "resonance_spring_wealth_hall",
-                    players = new[] { new BattlePlayerDto { user_id = "u1", hero_id = "guan_yu", bubble_skin_id = "1189" } },
+                    golden_duel_active = true,
+                    public_duel_title = "武林公开赛",
+                    fireworks_cast = 2,
+                    players = new[]
+                    {
+                        new BattlePlayerDto
+                        {
+                            user_id = "u1",
+                            hero_id = "guan_yu",
+                            bubble_skin_id = "1189",
+                            companion_id = "companion_jade_panda",
+                            companion_stage = 2,
+                            mount_skin_id = "mount_golden_pumpkin_cart",
+                            mount_visual_active = true,
+                            dye_id = "dye_vermilion_gold",
+                            sworn_partner_id = "u2",
+                            bond_rescues = 1
+                        }
+                    },
                     triggers = new[] { new BattleTriggerDto { element_id = 17021, frame = 2, active = true } },
-                    minions = new[] { new BattleMinionDto { id = 1, kind = "dew_jade_slime", has_secondary_coat = true, hp = 2 } }
+                    minions = new[] { new BattleMinionDto { id = 1, kind = "dew_jade_slime", has_secondary_coat = true, hp = 2 } },
+                    events = new[] { new BattleEventDto { tick = 42, kind = "bond_rescue", actor_id = "u1", detail = "u2" } }
                 };
                 string serialized = JsonUtility.ToJson(sampleSnap);
                 var back = JsonUtility.FromJson<BattleSnapshotDto>(serialized);
@@ -207,6 +238,27 @@ namespace Linghu.Editor
                     && back.players != null && back.players.Length == 1 && back.players[0].bubble_skin_id == "1189"
                     && back.triggers != null && back.triggers.Length == 1 && back.triggers[0].element_id == 17021
                     && back.minions != null && back.minions.Length == 1 && back.minions[0].has_secondary_coat;
+
+                var sampleProfile = new UserProfileDto
+                {
+                    user_id = "u1",
+                    active_pass_id = "pass_lantern_vol2",
+                    competitive_clarity_mode = true,
+                    pass_progresses = new[] { new PassProgressDto { pass_id = "pass_lantern_vol2", xp = 250, unlocked = true } },
+                    companion_progresses = new[] { new CompanionProgressDto { companion_id = "companion_jade_panda", matches = 3, stage = 2 } }
+                };
+                var backProf = JsonUtility.FromJson<UserProfileDto>(JsonUtility.ToJson(sampleProfile));
+                report.extended_dto_roundtrip_ok = back.secondary_affix == "speed_festival"
+                    && back.expedition_chapter == "ch2_clockwork_kiln"
+                    && back.golden_duel_active
+                    && back.players[0].companion_stage == 2
+                    && back.players[0].mount_visual_active
+                    && back.players[0].bond_rescues == 1
+                    && back.events != null && back.events.Length == 1 && back.events[0].kind == "bond_rescue"
+                    && backProf.active_pass_id == "pass_lantern_vol2"
+                    && backProf.competitive_clarity_mode
+                    && backProf.pass_progresses != null && backProf.pass_progresses.Length == 1
+                    && backProf.companion_progresses != null && backProf.companion_progresses[0].stage == 2;
 
                 // 7) Verify CDN manifest & < 4 MiB minigame first package
                 string cdnPath = Path.Combine(Application.streamingAssetsPath, "cdn_manifest.json");
@@ -228,7 +280,11 @@ namespace Linghu.Editor
                     && report.fairplay_p2w_guard_blocked
                     && report.fairplay_gacha_guard_blocked
                     && report.fairplay_interstitial_blocked
+                    && report.fairplay_choicebox_gacha_blocked
+                    && report.fairplay_pvp_revive_ad_blocked
+                    && report.fairplay_dual_affix_asymmetric_blocked
                     && report.json_roundtrip_ok
+                    && report.extended_dto_roundtrip_ok
                     && report.event_system_present
                     && report.cdn_boot_under_4mib;
             }
@@ -294,25 +350,34 @@ namespace Linghu.Editor
                 float x0 = 0.08f + i * 0.14f;
                 heroImages[i] = CreateImage($"HeroPortrait_{i + 1}", frameImg.transform,
                     registry.GetSprite($"ui/spring-festival-v6/portrait_role_{i + 1}_spring.png"),
-                    new Vector2(x0, 0.24f), new Vector2(x0 + 0.12f, 0.46f), false);
+                    new Vector2(x0, 0.29f), new Vector2(x0 + 0.12f, 0.47f), false);
             }
 
             // 2 Pure-Cosmetic Spring Bubble Skin Previews (1189 & 1445)
             var skinImages = new Image[2];
-            skinImages[0] = CreateImage("BubbleSkin_1189", frameImg.transform, registry.GetSprite("effects/bubbles/skins/1189/00.png"), new Vector2(0.68f, 0.28f), new Vector2(0.79f, 0.44f), false);
-            skinImages[1] = CreateImage("BubbleSkin_1445", frameImg.transform, registry.GetSprite("effects/bubbles/skins/1445/00.png"), new Vector2(0.81f, 0.28f), new Vector2(0.92f, 0.44f), false);
+            skinImages[0] = CreateImage("BubbleSkin_1189", frameImg.transform, registry.GetSprite("effects/bubbles/skins/1189/00.png"), new Vector2(0.68f, 0.30f), new Vector2(0.79f, 0.45f), false);
+            skinImages[1] = CreateImage("BubbleSkin_1445", frameImg.transform, registry.GetSprite("effects/bubbles/skins/1445/00.png"), new Vector2(0.81f, 0.30f), new Vector2(0.92f, 0.45f), false);
 
-            // Interactive 9-slice buttons
+            // Interactive 9-slice buttons — Row 1 (Core play & monetization)
             var primarySp = registry.GetSprite("ui/spring-festival-v6/primary_btn_spring.png") ?? registry.GetSprite("ui/primary-normal.png");
             var secondarySp = registry.GetSprite("ui/controls/secondary-normal.png");
-            var btnLogin = CreateButton("BtnLogin", frameImg.transform, primarySp, "登录灵葫堂", new Vector2(0.06f, 0.08f), new Vector2(0.18f, 0.19f));
-            var btnQuick = CreateButton("BtnQuickMatch", frameImg.transform, primarySp, "1-4人竞技", new Vector2(0.19f, 0.08f), new Vector2(0.31f, 0.19f));
-            var btnCoop = CreateButton("BtnCoop", frameImg.transform, primarySp, "合作探险", new Vector2(0.32f, 0.08f), new Vector2(0.44f, 0.19f));
-            var btnShop = CreateButton("BtnFairShop", frameImg.transform, secondarySp, "0数值外观", new Vector2(0.45f, 0.08f), new Vector2(0.57f, 0.19f));
-            var btnAd = CreateButton("BtnVoluntaryAd", frameImg.transform, secondarySp, "自愿激励/免广", new Vector2(0.58f, 0.08f), new Vector2(0.70f, 0.19f));
-            var btnPass = CreateButton("BtnEternalPass", frameImg.transform, secondarySp, "永不过期通行证", new Vector2(0.71f, 0.08f), new Vector2(0.83f, 0.19f));
-            var btnBubble = CreateButton("BtnPlaceBubble", frameImg.transform, primarySp, "放泡", new Vector2(0.84f, 0.14f), new Vector2(0.94f, 0.21f));
-            var btnNeedle = CreateButton("BtnUseNeedle", frameImg.transform, secondarySp, "铜针自救", new Vector2(0.84f, 0.06f), new Vector2(0.94f, 0.13f));
+            var btnLogin = CreateButton("BtnLogin", frameImg.transform, primarySp, "登录灵葫堂", new Vector2(0.06f, 0.06f), new Vector2(0.18f, 0.16f));
+            var btnQuick = CreateButton("BtnQuickMatch", frameImg.transform, primarySp, "1-4人竞技", new Vector2(0.19f, 0.06f), new Vector2(0.31f, 0.16f));
+            var btnCoop = CreateButton("BtnCoop", frameImg.transform, primarySp, "合作探险", new Vector2(0.32f, 0.06f), new Vector2(0.44f, 0.16f));
+            var btnShop = CreateButton("BtnFairShop", frameImg.transform, secondarySp, "0数值外观", new Vector2(0.45f, 0.06f), new Vector2(0.57f, 0.16f));
+            var btnAd = CreateButton("BtnVoluntaryAd", frameImg.transform, secondarySp, "自愿激励/免广", new Vector2(0.58f, 0.06f), new Vector2(0.70f, 0.16f));
+            var btnPass = CreateButton("BtnEternalPass", frameImg.transform, secondarySp, "永不过期通行证", new Vector2(0.71f, 0.06f), new Vector2(0.83f, 0.16f));
+            var btnBubble = CreateButton("BtnPlaceBubble", frameImg.transform, primarySp, "放泡", new Vector2(0.84f, 0.12f), new Vector2(0.94f, 0.18f));
+            var btnNeedle = CreateButton("BtnUseNeedle", frameImg.transform, secondarySp, "铜针自救", new Vector2(0.84f, 0.05f), new Vector2(0.94f, 0.11f));
+
+            // Interactive 9-slice buttons — Row 2 (Extended fair-play & social features)
+            var btnTrial = CreateButton("BtnTrial1H", frameImg.transform, secondarySp, "1h试穿灵伴", new Vector2(0.06f, 0.19f), new Vector2(0.18f, 0.27f));
+            var btnChoice = CreateButton("BtnChoiceBox", frameImg.transform, secondarySp, "四选一自选匣", new Vector2(0.19f, 0.19f), new Vector2(0.31f, 0.27f));
+            var btnOotd = CreateButton("BtnOotdCopy", frameImg.transform, secondarySp, "穿搭码/85折", new Vector2(0.32f, 0.19f), new Vector2(0.44f, 0.27f));
+            var btnSwitchPass = CreateButton("BtnSwitchPass", frameImg.transform, secondarySp, "切换手记卷", new Vector2(0.45f, 0.19f), new Vector2(0.57f, 0.27f));
+            var btnFirework = CreateButton("BtnFirework", frameImg.transform, secondarySp, "全房庆功烟花", new Vector2(0.58f, 0.19f), new Vector2(0.70f, 0.27f));
+            var btnClarity = CreateButton("BtnClarityMode", frameImg.transform, secondarySp, "竞技清晰视野", new Vector2(0.71f, 0.19f), new Vector2(0.83f, 0.27f));
+            var btnRevive = CreateButton("BtnCoopRevive", frameImg.transform, secondarySp, "探险自愿续命", new Vector2(0.84f, 0.19f), new Vector2(0.94f, 0.27f));
 
             var appGo = new GameObject("LinghuGameApp");
             var net = appGo.AddComponent<LinghuNetworkClient>();
@@ -342,6 +407,13 @@ namespace Linghu.Editor
             app.btnPassClaim = btnPass;
             app.btnPlaceBubble = btnBubble;
             app.btnUseNeedle = btnNeedle;
+            app.btnTrialOneHour = btnTrial;
+            app.btnChoiceBox = btnChoice;
+            app.btnOotdCopy = btnOotd;
+            app.btnSwitchPass = btnSwitchPass;
+            app.btnFirework = btnFirework;
+            app.btnClarityToggle = btnClarity;
+            app.btnCoopRevive = btnRevive;
             focus.SetInitialFocus(btnLogin);
 
             EditorSceneManager.SaveScene(scene, MainScenePath);

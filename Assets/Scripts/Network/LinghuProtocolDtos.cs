@@ -65,6 +65,31 @@ namespace Linghu.Network
         public bool team_shared_visual;
         public bool host_shared_dlc;
         public bool giftable;
+        public bool trial_eligible;
+        public bool consumable;
+        public int pass_days;
+    }
+
+    [Serializable]
+    public struct ChoiceBoxDefDto
+    {
+        public string box_id;
+        public string name;
+        public string[] candidate_ids;
+        public int price_jade;
+        public int combat_bonus;
+        public bool is_gacha;
+    }
+
+    [Serializable]
+    public struct ExpeditionChapterDefDto
+    {
+        public string chapter_id;
+        public string name;
+        public string boss_name;
+        public bool free_access;
+        public string required_dlc_item_id;
+        public bool host_shared_dlc;
     }
 
     [Serializable]
@@ -108,6 +133,8 @@ namespace Linghu.Network
         public AffixDefDto[] affixes;
         public ShopItemDto[] shop_items;
         public BundleDefDto[] bundles;
+        public ChoiceBoxDefDto[] choice_boxes;
+        public ExpeditionChapterDefDto[] expedition_chapters;
         public TravelPassDto[] travel_pass;
     }
 
@@ -117,6 +144,24 @@ namespace Linghu.Network
         public string user_id;
         public string nickname;
         public string platform;
+    }
+
+    [Serializable]
+    public struct PassProgressDto
+    {
+        public string pass_id;
+        public int xp;
+        public bool unlocked;
+        public int[] claimed_free_lvls;
+        public int[] claimed_prem_lvls;
+    }
+
+    [Serializable]
+    public struct CompanionProgressDto
+    {
+        public string companion_id;
+        public int matches;
+        public int stage;
     }
 
     [Serializable]
@@ -131,19 +176,62 @@ namespace Linghu.Network
         public string equipped_outfit;
         public string equipped_resonance;
         public string equipped_frame;
+        public string equipped_companion;
+        public string equipped_mount_skin;
+        public string equipped_dye;
+        public bool competitive_clarity_mode;
         public int jade_balance;
         public int cosmetic_coins;
         public string[] owned_items;
         public bool ad_free_card_owned;
+        public string active_pass_id;
         public bool pass_unlocked;
         public int pass_xp;
         public int[] claimed_free_lvls;
         public int[] claimed_prem_lvls;
+        public PassProgressDto[] pass_progresses;
+        public CompanionProgressDto[] companion_progresses;
+        public string trial_item_id;
+        public long trial_expires_unix;
+        public string[] trial_used_items;
+        public string single_match_trial_item;
+        public long party_pass_expires_unix;
+        public string party_trial_week_key;
+        public int party_trial_used;
+        public string sworn_partner_id;
+        public int firework_stock;
+        public int golden_scroll_stock;
+        public string firework_gift_week_key;
+        public int firework_gift_coins;
+        public string weekly_ad_week_key;
+        public int weekly_ad_claims;
         public int reservoir_coins;
         public int matches_played;
         public int matches_won;
         public int total_kills;
         public int total_rescues;
+    }
+
+    [Serializable]
+    public struct ProfileSaveReqDto
+    {
+        public int expected_version;
+        public string selected_hero_id;
+        public string equipped_bubble;
+        public string equipped_outfit;
+        public string equipped_resonance;
+        public string equipped_frame;
+        public string equipped_companion;
+        public string equipped_mount_skin;
+        public string equipped_dye;
+        public bool competitive_clarity_mode;
+    }
+
+    [Serializable]
+    public struct ProfileRespDto
+    {
+        public bool ok;
+        public UserProfileDto profile;
     }
 
     [Serializable]
@@ -160,6 +248,10 @@ namespace Linghu.Network
         public string mode;
         public string map_id;
         public string affix;
+        public string secondary_affix;
+        public string expedition_chapter;
+        public bool use_golden_scroll;
+        public string public_duel_title;
     }
 
     [Serializable]
@@ -171,6 +263,11 @@ namespace Linghu.Network
         public string bubble_skin_id;
         public string outfit_id;
         public string resonance_id;
+        public string companion_id;
+        public int companion_stage;
+        public string mount_skin_id;
+        public string dye_id;
+        public string sworn_partner_id;
         public int team_id;
         public bool ready;
     }
@@ -183,9 +280,15 @@ namespace Linghu.Network
         public string mode;
         public string map_id;
         public string affix;
+        public string secondary_affix;
+        public string expedition_chapter;
         public string status;
         public string team_resonance_skin;
         public bool host_shared_dlc;
+        public bool golden_duel_pending;
+        public bool golden_duel_active;
+        public string public_duel_title;
+        public int firework_count;
         public RoomMemberDto[] members;
     }
 
@@ -219,6 +322,9 @@ namespace Linghu.Network
         public MemberTicketDto[] member_tickets;
         public string team_resonance_skin;
         public bool host_shared_dlc;
+        public string secondary_affix;
+        public string expedition_chapter;
+        public bool golden_duel_active;
     }
 
     [Serializable]
@@ -227,6 +333,8 @@ namespace Linghu.Network
         public string receipt_id;
         public string item_id;
         public string bundle_id;
+        public string choice_box_id;
+        public string chosen_item_id;
         public string gift_to_user_id;
     }
 
@@ -244,15 +352,128 @@ namespace Linghu.Network
     public struct AdRewardReqDto
     {
         public string ad_type;
+        public string ad_slot;
+        public string target_item_id;
+        public string mode;
     }
 
     [Serializable]
     public struct AdRewardRespDto
     {
         public bool ok;
+        public string ad_slot;
         public bool ad_skipped;
         public int coins_granted;
+        public string trial_granted;
+        public bool revive_granted;
+        public int weekly_used;
+        public int weekly_cap;
         public int combat_bonus;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct PassActionReqDto
+    {
+        public string pass_id;
+    }
+
+    [Serializable]
+    public struct PassSelectRespDto
+    {
+        public bool ok;
+        public string active_pass_id;
+        public bool never_expires;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct PassClaimRespDto
+    {
+        public bool ok;
+        public string pass_id;
+        public bool never_expires;
+        public int granted_coins;
+        public string[] granted_items;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct WardrobeTrialReqDto
+    {
+        public string item_id;
+    }
+
+    [Serializable]
+    public struct WardrobeTrialRespDto
+    {
+        public bool ok;
+        public string trial_item_id;
+        public long trial_expires_unix;
+        public bool used_party_quota;
+        public bool permanent_granted;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct OutfitCodeRespDto
+    {
+        public bool ok;
+        public string outfit_code;
+    }
+
+    [Serializable]
+    public struct CopyOutfitReqDto
+    {
+        public string outfit_code;
+        public bool confirm_purchase;
+        public string receipt_id;
+    }
+
+    [Serializable]
+    public struct CopyOutfitRespDto
+    {
+        public bool ok;
+        public bool preview_only;
+        public string[] missing_items;
+        public int original_jade;
+        public int discount_jade;
+        public int discount_percent;
+        public int charged_jade;
+        public string[] granted_items;
+        public int combat_bonus;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct SwornPactReqDto
+    {
+        public string partner_user_id;
+    }
+
+    [Serializable]
+    public struct SwornPactRespDto
+    {
+        public bool ok;
+        public string partner_user_id;
+        public int combat_bonus;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct FireworkReqDto
+    {
+        public string room_id;
+    }
+
+    [Serializable]
+    public struct FireworkRespDto
+    {
+        public bool ok;
+        public string room_id;
+        public int firework_count;
+        public int gifted_members;
+        public int weekly_cap;
         public UserProfileDto profile;
     }
 
@@ -272,6 +493,13 @@ namespace Linghu.Network
         public string nickname;
         public string hero_id;
         public string bubble_skin_id;
+        public string outfit_id;
+        public string companion_id;
+        public int companion_stage;
+        public string mount_skin_id;
+        public bool mount_visual_active;
+        public string dye_id;
+        public string sworn_partner_id;
         public int team_id;
         public bool is_bot;
         public bool connected;
@@ -280,12 +508,24 @@ namespace Linghu.Network
         public string facing;
         public string state;
         public float trapped_sec;
+        public float speed;
         public int max_bubbles;
         public int power;
         public int needles;
         public bool carrying_bun;
         public int kills;
         public int rescues;
+        public int bond_rescues;
+        public bool coop_revive_used;
+    }
+
+    [Serializable]
+    public struct BattleEventDto
+    {
+        public int tick;
+        public string kind;
+        public string actor_id;
+        public string detail;
     }
 
     [Serializable]
@@ -371,7 +611,12 @@ namespace Linghu.Network
         public string mode;
         public string map_id;
         public string affix;
+        public string secondary_affix;
+        public string expedition_chapter;
         public string team_resonance_skin;
+        public bool golden_duel_active;
+        public string public_duel_title;
+        public int fireworks_cast;
         public int grid_width;
         public int grid_height;
         public string phase;
@@ -388,5 +633,6 @@ namespace Linghu.Network
         public BattleTriggerDto[] triggers;
         public BattleBossDto boss;
         public BattleMinionDto[] minions;
+        public BattleEventDto[] events;
     }
 }
