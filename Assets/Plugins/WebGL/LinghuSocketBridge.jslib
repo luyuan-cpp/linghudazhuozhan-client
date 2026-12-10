@@ -26,8 +26,16 @@ mergeInto(LibraryManager.library, {
 
     var onOpen = function () { SendMessage(goName, "OnJsWebSocketOpen", ""); };
     var onMsg = function (data) {
-      var text = typeof data === "string" ? data : (data && data.data ? String(data.data) : "");
-      SendMessage(goName, "OnJsWebSocketMessage", text);
+      var raw = (data && typeof data === "object" && "data" in data) ? data.data : data;
+      var text = "";
+      if (typeof raw === "string") {
+        text = raw;
+      } else if (raw instanceof ArrayBuffer && typeof TextDecoder !== "undefined") {
+        text = new TextDecoder("utf-8").decode(raw);
+      } else if (raw != null) {
+        text = String(raw);
+      }
+      if (text) SendMessage(goName, "OnJsWebSocketMessage", text);
     };
     var onErr = function (err) { SendMessage(goName, "OnJsWebSocketError", String(err || "ws error")); };
     var onClose = function () { SendMessage(goName, "OnJsWebSocketClose", ""); };
@@ -42,14 +50,16 @@ mergeInto(LibraryManager.library, {
 
     if (sdk) {
       var task = sdk.connectSocket({ url: url });
-      window.__lhSocket = {
-        send: function (msg) { task.send({ data: msg }); },
-        close: function () { task.close({}); }
+      var wrapper = {
+        readyState: 0,
+        send: function (msg) { if (wrapper.readyState === 1) task.send({ data: msg }); },
+        close: function () { wrapper.readyState = 3; task.close({}); }
       };
-      if (task.onOpen) task.onOpen(onOpen);
+      window.__lhSocket = wrapper;
+      if (task.onOpen) task.onOpen(function () { wrapper.readyState = 1; onOpen(); });
       if (task.onMessage) task.onMessage(onMsg);
       if (task.onError) task.onError(onErr);
-      if (task.onClose) task.onClose(onClose);
+      if (task.onClose) task.onClose(function () { wrapper.readyState = 3; onClose(); });
       return 1;
     }
 
@@ -64,8 +74,9 @@ mergeInto(LibraryManager.library, {
 
   LinghuWS_Send: function (msgPtr) {
     var msg = UTF8ToString(msgPtr);
-    if (window.__lhSocket) {
-      window.__lhSocket.send(msg);
+    var sock = window.__lhSocket;
+    if (sock && (typeof sock.readyState !== "number" || sock.readyState === 1)) {
+      sock.send(msg);
       return 1;
     }
     return 0;

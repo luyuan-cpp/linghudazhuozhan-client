@@ -252,6 +252,7 @@ namespace Linghu.Network
         public string expedition_chapter;
         public bool use_golden_scroll;
         public string public_duel_title;
+        public string bot_difficulty;
     }
 
     [Serializable]
@@ -288,6 +289,7 @@ namespace Linghu.Network
         public bool golden_duel_pending;
         public bool golden_duel_active;
         public string public_duel_title;
+        public string bot_difficulty;
         public int firework_count;
         public RoomMemberDto[] members;
     }
@@ -325,6 +327,7 @@ namespace Linghu.Network
         public string secondary_affix;
         public string expedition_chapter;
         public bool golden_duel_active;
+        public string bot_difficulty;
     }
 
     [Serializable]
@@ -517,6 +520,10 @@ namespace Linghu.Network
         public int rescues;
         public int bond_rescues;
         public bool coop_revive_used;
+        public int pickups;
+        public int boss_damage;
+        public int bun_delivered;
+        public string last_emote;
     }
 
     [Serializable]
@@ -540,6 +547,7 @@ namespace Linghu.Network
         public float y;
         public int power;
         public float fuse_sec;
+        public string sliding_dir;
     }
 
     [Serializable]
@@ -579,6 +587,15 @@ namespace Linghu.Network
     }
 
     [Serializable]
+    public struct BattleBunDto
+    {
+        public int id;
+        public int grid_x;
+        public int grid_y;
+        public string holder_id;
+    }
+
+    [Serializable]
     public struct BattleBossDto
     {
         public bool active;
@@ -589,6 +606,12 @@ namespace Linghu.Network
         public float y;
         public int hp;
         public int max_hp;
+        public bool enraged;
+        public float telegraph_sec;
+        public string pending_skill;
+        public int skill_target_x;
+        public int skill_target_y;
+        public string tactic;
     }
 
     [Serializable]
@@ -596,6 +619,7 @@ namespace Linghu.Network
     {
         public int id;
         public string kind;
+        public string role;
         public bool has_secondary_coat;
         public float x;
         public float y;
@@ -616,6 +640,7 @@ namespace Linghu.Network
         public string team_resonance_skin;
         public bool golden_duel_active;
         public string public_duel_title;
+        public string bot_difficulty;
         public int fireworks_cast;
         public int grid_width;
         public int grid_height;
@@ -631,6 +656,7 @@ namespace Linghu.Network
         public BattlePickupDto[] pickups;
         public BattleCrateDto[] crates;
         public BattleTriggerDto[] triggers;
+        public BattleBunDto[] buns;
         public BattleBossDto boss;
         public BattleMinionDto[] minions;
         public BattleEventDto[] events;

@@ -23,11 +23,16 @@ namespace Linghu.Network
 
         public event Action<BattleSnapshotDto> OnBattleSnapshot;
         public event Action<string> OnStatusLog;
+        public event Action OnBattleConnected;
+        public event Action OnBattleDisconnected;
 
         private readonly ConcurrentQueue<string> _incomingMessages = new ConcurrentQueue<string>();
+        private readonly ConcurrentQueue<string> _outgoingMessages = new ConcurrentQueue<string>();
+        private readonly SemaphoreSlim _sendSignal = new SemaphoreSlim(0);
         private ClientWebSocket _ws;
         private CancellationTokenSource _wsCts;
         private int _cmdSeq;
+        private bool _manualDisconnect;
 
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")] private static extern int LinghuWS_Connect(string url, string goName);
@@ -85,6 +90,7 @@ namespace Linghu.Network
         public void ConnectBattle(string wsUrl, string roomId, string ticket)
         {
             DisconnectBattle();
+            _manualDisconnect = false;
             string fullUrl = $"{wsUrl}?room_id={UnityWebRequest.EscapeURL(roomId)}&ticket={UnityWebRequest.EscapeURL(ticket)}";
 #if UNITY_WEBGL && !UNITY_EDITOR
             LinghuWS_Connect(fullUrl, gameObject.name);
@@ -104,15 +110,17 @@ namespace Linghu.Network
 #else
             if (_ws != null && _ws.State == WebSocketState.Open)
             {
-                byte[] bytes = Encoding.UTF8.GetBytes(json);
-                _ = _ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, CancellationToken.None);
+                _outgoingMessages.Enqueue(json);
+                try { _sendSignal.Release(); } catch { }
             }
 #endif
         }
 
         public void DisconnectBattle()
         {
+            _manualDisconnect = true;
             IsBattleConnected = false;
+            while (_outgoingMessages.TryDequeue(out _)) { }
 #if UNITY_WEBGL && !UNITY_EDITOR
             LinghuWS_Close();
 #else
@@ -135,10 +143,14 @@ namespace Linghu.Network
                 await _ws.ConnectAsync(new Uri(url), ct);
                 IsBattleConnected = true;
                 _incomingMessages.Enqueue("{\"type\":\"_connected\"}");
+                _ = SendLoopAsync(ct);
+
                 var buf = new byte[64 * 1024];
-                while (!ct.IsCancellationRequested && _ws.State == WebSocketState.Open)
+                using var ms = new System.IO.MemoryStream(16 * 1024);
+                while (!ct.IsCancellationRequested && _ws != null && _ws.State == WebSocketState.Open)
                 {
-                    var ms = new System.IO.MemoryStream();
+                    ms.SetLength(0);
+                    ms.Position = 0;
                     WebSocketReceiveResult res;
                     do
                     {
@@ -146,18 +158,44 @@ namespace Linghu.Network
                         if (res.MessageType == WebSocketMessageType.Close)
                         {
                             IsBattleConnected = false;
+                            if (!ct.IsCancellationRequested) _incomingMessages.Enqueue("{\"type\":\"_closed\"}");
                             return;
                         }
-                        ms.Write(buf, 0, res.Count);
+                        if (res.Count > 0) ms.Write(buf, 0, res.Count);
                     } while (!res.EndOfMessage);
-                    _incomingMessages.Enqueue(Encoding.UTF8.GetString(ms.ToArray()));
+                    _incomingMessages.Enqueue(Encoding.UTF8.GetString(ms.GetBuffer(), 0, (int)ms.Length));
                 }
+                IsBattleConnected = false;
+                if (!ct.IsCancellationRequested) _incomingMessages.Enqueue("{\"type\":\"_closed\"}");
+            }
+            catch (OperationCanceledException)
+            {
+                IsBattleConnected = false;
             }
             catch (Exception ex)
             {
                 IsBattleConnected = false;
-                _incomingMessages.Enqueue("{\"type\":\"_error\",\"phase\":\"" + ex.Message.Replace("\"", "'") + "\"}");
+                if (!ct.IsCancellationRequested)
+                    _incomingMessages.Enqueue("{\"type\":\"_error\",\"phase\":\"" + ex.Message.Replace("\"", "'") + "\"}");
             }
+        }
+
+        private async Task SendLoopAsync(CancellationToken ct)
+        {
+            try
+            {
+                while (!ct.IsCancellationRequested && _ws != null && _ws.State == WebSocketState.Open)
+                {
+                    await _sendSignal.WaitAsync(ct);
+                    while (_outgoingMessages.TryDequeue(out string json))
+                    {
+                        if (_ws == null || _ws.State != WebSocketState.Open) return;
+                        byte[] bytes = Encoding.UTF8.GetBytes(json);
+                        await _ws.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+                    }
+                }
+            }
+            catch { }
         }
 
         // JS WebSocket callbacks (WebGL / WeChat / Douyin / Kuaishou / Poki / YouTube Playables)
@@ -165,11 +203,16 @@ namespace Linghu.Network
         {
             IsBattleConnected = true;
             OnStatusLog?.Invoke("WSS 实时战斗连接已建立");
+            OnBattleConnected?.Invoke();
         }
 
         public void OnJsWebSocketMessage(string text) => _incomingMessages.Enqueue(text);
         public void OnJsWebSocketError(string err) => OnStatusLog?.Invoke("WSS 连接异常: " + err);
-        public void OnJsWebSocketClose(string _) => IsBattleConnected = false;
+        public void OnJsWebSocketClose(string _)
+        {
+            IsBattleConnected = false;
+            if (!_manualDisconnect) OnBattleDisconnected?.Invoke();
+        }
 
         private void Update()
         {
@@ -178,11 +221,16 @@ namespace Linghu.Network
                 if (msg.Contains("\"_connected\""))
                 {
                     OnStatusLog?.Invoke("实时战斗服连接成功");
+                    OnBattleConnected?.Invoke();
                     continue;
                 }
-                if (msg.Contains("\"_error\""))
+                if (msg.Contains("\"_error\"") || msg.Contains("\"_closed\""))
                 {
-                    OnStatusLog?.Invoke("实时战斗连接断开，可一键重连");
+                    if (!_manualDisconnect)
+                    {
+                        OnStatusLog?.Invoke("实时战斗连接断开，正在尝试自动重连...");
+                        OnBattleDisconnected?.Invoke();
+                    }
                     continue;
                 }
                 try

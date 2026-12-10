@@ -1,16 +1,19 @@
+using System.Collections;
 using System.Collections.Generic;
 using Linghu.Art;
 using Linghu.Input;
 using Linghu.Network;
 using Linghu.Platform;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace Linghu.Gameplay
 {
     /// <summary>
-    /// Main cross-platform controller for 《灵葫大作战》: wires login, fair shop, never-expiring travel pass,
-    /// elastic 1-4 player room creation, WebSocket 20Hz battle snapshots (plus offline sandbox), and 9-slice Spring UI.
+    /// Main cross-platform controller for 《灵葫大作战》:
+    /// wires Lobby / Fair Shop / Never-Expiring Travel Pass / 1-4 Player Online Rooms / Instant Offline Sandbox /
+    /// Smooth 60Hz BattleArenaView + Layered Audio Bus + Event-Driven VFX/SFX + Touch & Modal Gamepad Focus.
     /// </summary>
     public sealed class LinghuGameApp : MonoBehaviour
     {
@@ -21,45 +24,85 @@ namespace Linghu.Gameplay
         public LinghuSafeAreaFitter safeAreaFitter;
         public LinghuUiFocusNavigator focusNavigator;
         public LinghuRemoteAssetLoader remoteLoader;
+        public LinghuBattleArenaView arenaView;
+        public LinghuAudioController audioController;
+
+        [Header("Panels")]
+        public GameObject lobbyPanel;
+        public GameObject battleHudPanel;
+        public CanvasGroup hudCanvasGroup;
+        public GameObject settlementPanel;
 
         [Header("UI Wiring")]
         public Text statusText;
         public Text redlineBannerText;
         public Text battleHudText;
+        public Text settlementText;
+        public GameObject calloutBanner;
+        public Text calloutText;
         public Image backgroundImage;
         public Image logoImage;
+        public Image settlementCrestImage;
+        public Image muteIconImage;
+        public Image netStateImage;
         public Image[] heroPortraitImages;
         public Image[] bubbleSkinPreviewImages;
         public Button btnLogin;
+        public Button btnOfflinePractice;
         public Button btnQuickMatch;
         public Button btnCoopExpedition;
+        public Button btnSwitchHero;
+        public Button btnSwitchBubbleSkin;
         public Button btnShopFairBuy;
         public Button btnAdFreeOrReward;
         public Button btnPassClaim;
+        public Button btnToggleMute;
+        public Button btnClarityMode;
         public Button btnPlaceBubble;
         public Button btnUseNeedle;
-        public Button btnTrialOneHour;
-        public Button btnChoiceBox;
-        public Button btnOotdCopy;
-        public Button btnSwitchPass;
-        public Button btnFirework;
-        public Button btnClarityToggle;
-        public Button btnCoopRevive;
+        public Button btnKickBubble;
+        public Button btnPushBox;
+        public Button btnTouchUp;
+        public Button btnTouchDown;
+        public Button btnTouchLeft;
+        public Button btnTouchRight;
+        public Button btnBackToLobby;
+        public Button btnSettlementClose;
 
+        private readonly string[] _heroes = { "guan_yu", "lin_chong", "sun_wukong", "zhao_yun" };
+        private readonly string[] _heroNames = { "关羽", "林冲", "孙悟空", "赵云" };
+        private readonly string[] _skins = { "", "1189", "1445" };
+        private readonly string[] _skinNames = { "默认灵葫泡", "春雷灯笼(1189)", "金龙贺岁(1445)" };
+        private readonly string[] _botDifficulties = { "casual", "normal", "master" };
+        private readonly string[] _botDifficultyNames = { "陪练", "常规", "宗师" };
+
+        private readonly LinghuLocalSandbox _sandbox = new LinghuLocalSandbox();
+        private readonly HashSet<string> _audioSeenEvents = new HashSet<string>();
+        private int _audioLastTick = -1;
         private IPlatformService _platform;
         private UserProfileDto _profile;
         private CatalogDto _catalog;
         private string _activeRoomId = "";
-        private string _selectedHero = "guan_yu";
+        private int _heroIndex;
+        private int _skinIndex = 1; // Showcase 0-P2W Spring lantern bubble skin by default in offline preview
+        private int _botDifficultyIndex = 1; // Default "normal" human-like PvE profile
         private string _selectedAffix = "standard";
-        private string _selectedChapter = "ch1_dragon_lantern";
-        private string _lastOutfitCode = "";
-        private BattleSnapshotDto _lastSnapshot;
+        private bool _inBattle;
+        private bool _matchFinished;
+        private bool _clarityMode;
+        private float _sandboxAccum;
+        private float _calloutTimer;
+        private int _prevBubbleCount;
+        private Coroutine _reconnectRoutine;
 
         private void Awake()
         {
             Application.runInBackground = true;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            Application.targetFrameRate = -1;
+#else
             Application.targetFrameRate = 60;
+#endif
             _platform = PlatformServiceFactory.CreateActive();
             if (safeAreaFitter != null) safeAreaFitter.BindPlatform(_platform);
             if (artRegistry == null) artRegistry = Resources.Load<LinghuArtRegistry>("LinghuArtRegistry");
@@ -67,36 +110,102 @@ namespace Linghu.Gameplay
 
         private void Start()
         {
+            if (arenaView != null) arenaView.Initialize(artRegistry, Camera.main);
+            if (audioController != null)
+            {
+                audioController.artRegistry = artRegistry;
+                audioController.PlayLobbyBgm();
+            }
+
             WireButtons();
             WireInput();
-            if (remoteLoader != null) remoteLoader.LoadLocalManifest();
+            if (remoteLoader != null) StartCoroutine(remoteLoader.LoadLocalManifestCoroutine());
             if (networkClient != null)
             {
                 networkClient.OnBattleSnapshot += HandleBattleSnapshot;
                 networkClient.OnStatusLog += SetStatus;
+                networkClient.OnBattleConnected += HandleBattleConnected;
+                networkClient.OnBattleDisconnected += HandleBattleDisconnected;
             }
             ApplyInitialSprites();
+            UpdateSelectionHighlights();
+            UpdateMuteIcon();
+            UpdateClarityButtonLabel();
+            SetNetStateBadge("online");
+            ShowLobby();
             SetRedlineBanner("不肝·不氪·不像上班·随时玩 | 0数值外观直购 | 通行证永不过期 | 1-4人随时开黑");
-            SetStatus($"当前底座：{_platform.Capabilities.channelName}（点击登录连接平台服）");
+            SetStatus($"当前底座：{_platform.Capabilities.channelName} | 角色：{_heroNames[_heroIndex]} | 糖泡：{_skinNames[_skinIndex]}（可直接点「离线演武」或「登录灵葫堂」）");
+        }
+
+        private void Update()
+        {
+            if (_calloutTimer > 0f)
+            {
+                _calloutTimer -= Time.unscaledDeltaTime;
+                if (_calloutTimer <= 0f && calloutBanner != null) calloutBanner.SetActive(false);
+            }
+            if (!_inBattle || !_sandbox.IsActive) return;
+            _sandboxAccum += Mathf.Min(Time.deltaTime, 0.1f);
+            while (_sandboxAccum >= 0.05f)
+            {
+                _sandboxAccum -= 0.05f;
+                var snap = _sandbox.Step(0.05f);
+                if (!string.IsNullOrEmpty(_sandbox.LastSfxEvent))
+                    audioController?.PlaySfx(_sandbox.LastSfxEvent);
+                HandleBattleSnapshot(snap);
+            }
         }
 
         private void WireButtons()
         {
-            if (btnLogin != null) btnLogin.onClick.AddListener(OnClickLogin);
-            if (btnQuickMatch != null) btnQuickMatch.onClick.AddListener(() => OnClickCreateAndStart("classic_pvp", "chain_fire"));
-            if (btnCoopExpedition != null) btnCoopExpedition.onClick.AddListener(() => OnClickCreateAndStart("coop_expedition", "treasure_drop"));
-            if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(OnClickBuyCosmeticBubble);
-            if (btnAdFreeOrReward != null) btnAdFreeOrReward.onClick.AddListener(OnClickVoluntaryAdReward);
-            if (btnPassClaim != null) btnPassClaim.onClick.AddListener(OnClickClaimPass);
-            if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(() => networkClient?.SendBattleCommand("place_bubble"));
-            if (btnUseNeedle != null) btnUseNeedle.onClick.AddListener(() => networkClient?.SendBattleCommand("use_needle"));
-            if (btnTrialOneHour != null) btnTrialOneHour.onClick.AddListener(() => OnClickStartFreeTrial("companion_jade_panda"));
-            if (btnChoiceBox != null) btnChoiceBox.onClick.AddListener(() => OnClickBuyChoiceBox("choice_spring_treasure_box", "mount_golden_pumpkin_cart"));
-            if (btnOotdCopy != null) btnOotdCopy.onClick.AddListener(OnClickShareOrCopyOutfit);
-            if (btnSwitchPass != null) btnSwitchPass.onClick.AddListener(OnClickSwitchTravelPass);
-            if (btnFirework != null) btnFirework.onClick.AddListener(OnClickCastFirework);
-            if (btnClarityToggle != null) btnClarityToggle.onClick.AddListener(OnClickToggleCompetitiveClarity);
-            if (btnCoopRevive != null) btnCoopRevive.onClick.AddListener(OnClickCoopRevive);
+            if (btnLogin != null) btnLogin.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickLogin(); });
+            if (btnOfflinePractice != null) btnOfflinePractice.onClick.AddListener(() => { audioController?.PlayUiClick(); StartOfflineSandbox("classic_pvp"); });
+            if (btnQuickMatch != null) btnQuickMatch.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickCreateAndStart("classic_pvp", "chain_fire"); });
+            if (btnCoopExpedition != null) btnCoopExpedition.onClick.AddListener(() =>
+            {
+                audioController?.PlayUiClick();
+                if (string.IsNullOrEmpty(networkClient?.AuthToken)) StartOfflineSandbox("coop_expedition");
+                else OnClickCreateAndStart("coop_expedition", "treasure_drop");
+            });
+            if (btnSwitchHero != null) btnSwitchHero.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSwitchHero(); });
+            if (btnSwitchBubbleSkin != null) btnSwitchBubbleSkin.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSwitchBubbleSkin(); });
+            if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickBuyCosmeticBubble(); });
+            if (btnAdFreeOrReward != null) btnAdFreeOrReward.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickVoluntaryAdReward(); });
+            if (btnPassClaim != null) btnPassClaim.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickClaimPass(); });
+            if (btnToggleMute != null) btnToggleMute.onClick.AddListener(() => { audioController?.ToggleMute(); UpdateMuteIcon(); SetStatus(audioController != null && audioController.IsMuted ? "已静音" : "声音已开启"); });
+            if (btnClarityMode != null) btnClarityMode.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickToggleClarity(); });
+            if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(TriggerPlaceBubble);
+            if (btnUseNeedle != null) btnUseNeedle.onClick.AddListener(TriggerUseNeedle);
+            if (btnKickBubble != null) btnKickBubble.onClick.AddListener(() => inputController?.TriggerVirtualKick());
+            if (btnPushBox != null) btnPushBox.onClick.AddListener(() => inputController?.TriggerVirtualPush());
+            if (btnBackToLobby != null) btnBackToLobby.onClick.AddListener(() => { audioController?.PlayUiClick(); ReturnToLobby(); });
+            if (btnSettlementClose != null) btnSettlementClose.onClick.AddListener(() => { audioController?.PlayUiClick(); ReturnToLobby(); });
+
+            WireTouchHold(btnTouchUp, "N");
+            WireTouchHold(btnTouchDown, "S");
+            WireTouchHold(btnTouchLeft, "W");
+            WireTouchHold(btnTouchRight, "E");
+        }
+
+        private void WireTouchHold(Button btn, string dir)
+        {
+            if (btn == null) return;
+            var trigger = btn.gameObject.GetComponent<EventTrigger>() ?? btn.gameObject.AddComponent<EventTrigger>();
+            var downEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerDown };
+            downEntry.callback.AddListener(_ => inputController?.SetVirtualDirection(dir));
+            trigger.triggers.Add(downEntry);
+
+            var upEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerUp };
+            upEntry.callback.AddListener(_ => inputController?.SetVirtualDirection(""));
+            trigger.triggers.Add(upEntry);
+
+            var exitEntry = new EventTrigger.Entry { eventID = EventTriggerType.PointerExit };
+            exitEntry.callback.AddListener(_ =>
+            {
+                if (inputController != null && inputController.CurrentDirection == dir)
+                    inputController.SetVirtualDirection("");
+            });
+            trigger.triggers.Add(exitEntry);
         }
 
         private void WireInput()
@@ -104,14 +213,273 @@ namespace Linghu.Gameplay
             if (inputController == null) return;
             inputController.OnMoveDirectionChanged += dir =>
             {
-                if (string.IsNullOrEmpty(dir)) networkClient?.SendBattleCommand("stop");
-                else networkClient?.SendBattleCommand("move", dir);
+                if (_sandbox.IsActive) _sandbox.SetMove(dir);
+                else
+                {
+                    arenaView?.SetLocalControl(_profile.user_id, dir, true);
+                    if (string.IsNullOrEmpty(dir)) networkClient?.SendBattleCommand("stop");
+                    else networkClient?.SendBattleCommand("move", dir);
+                }
             };
-            inputController.OnPlaceBubblePressed += () => networkClient?.SendBattleCommand("place_bubble");
-            inputController.OnUseNeedlePressed += () => networkClient?.SendBattleCommand("use_needle");
-            inputController.OnKickBubblePressed += () => networkClient?.SendBattleCommand("kick_bubble");
-            inputController.OnPushBoxPressed += () => networkClient?.SendBattleCommand("push_box");
+            inputController.OnPlaceBubblePressed += TriggerPlaceBubble;
+            inputController.OnUseNeedlePressed += TriggerUseNeedle;
+            inputController.OnKickBubblePressed += () =>
+            {
+                if (_sandbox.IsActive) _sandbox.KickBubble();
+                else networkClient?.SendBattleCommand("kick_bubble");
+            };
+            inputController.OnPushBoxPressed += () =>
+            {
+                if (_sandbox.IsActive) _sandbox.PushBox();
+                else networkClient?.SendBattleCommand("push_box");
+            };
             inputController.OnEmotePressed += em => networkClient?.SendBattleCommand("emote", "", em);
+        }
+
+        private void TriggerPlaceBubble()
+        {
+            if (_sandbox.IsActive) _sandbox.PlaceBubble();
+            else networkClient?.SendBattleCommand("place_bubble");
+        }
+
+        private void TriggerUseNeedle()
+        {
+            if (_sandbox.IsActive) _sandbox.UseNeedle();
+            else networkClient?.SendBattleCommand("use_needle");
+        }
+
+        private void ShowLobby()
+        {
+            StopAutoReconnect();
+            _inBattle = false;
+            _matchFinished = false;
+            _sandbox.Stop();
+            inputController?.ClearAll();
+            if (calloutBanner != null) calloutBanner.SetActive(false);
+            _calloutTimer = 0f;
+            if (lobbyPanel != null) lobbyPanel.SetActive(true);
+            if (battleHudPanel != null) battleHudPanel.SetActive(false);
+            if (settlementPanel != null) settlementPanel.SetActive(false);
+            if (hudCanvasGroup != null)
+            {
+                hudCanvasGroup.interactable = true;
+                hudCanvasGroup.blocksRaycasts = true;
+            }
+            if (arenaView != null)
+            {
+                arenaView.SetLocalControl("", "", false);
+                arenaView.SetArenaVisible(false);
+            }
+            audioController?.PlayLobbyBgm();
+            if (focusNavigator != null && btnOfflinePractice != null) focusNavigator.SetInitialFocus(btnOfflinePractice);
+        }
+
+        private void EnterBattleUi()
+        {
+            StopAutoReconnect();
+            _inBattle = true;
+            _matchFinished = false;
+            _prevBubbleCount = 0;
+            _audioSeenEvents.Clear();
+            _audioLastTick = -1;
+            if (calloutBanner != null) calloutBanner.SetActive(false);
+            _calloutTimer = 0f;
+            if (arenaView != null)
+            {
+                arenaView.competitiveClarityMode = _clarityMode;
+                arenaView.SetLocalControl(_sandbox.IsActive ? "local_player" : _profile.user_id, "", !_sandbox.IsActive);
+            }
+            SetNetStateBadge("online");
+            if (lobbyPanel != null) lobbyPanel.SetActive(false);
+            if (battleHudPanel != null) battleHudPanel.SetActive(true);
+            if (settlementPanel != null) settlementPanel.SetActive(false);
+            if (hudCanvasGroup != null)
+            {
+                hudCanvasGroup.interactable = true;
+                hudCanvasGroup.blocksRaycasts = true;
+            }
+            audioController?.PlayBattleBgm();
+            if (focusNavigator != null && btnPlaceBubble != null) focusNavigator.SetInitialFocus(btnPlaceBubble);
+        }
+
+        public void ReturnToLobby()
+        {
+            StopAutoReconnect();
+            _activeRoomId = "";
+            networkClient?.DisconnectBattle();
+            ShowLobby();
+            SetStatus("已返回灵葫堂大厅");
+        }
+
+        private void OnClickToggleClarity()
+        {
+            _clarityMode = !_clarityMode;
+            _profile.competitive_clarity_mode = _clarityMode;
+            if (arenaView != null) arenaView.competitiveClarityMode = _clarityMode;
+            UpdateClarityButtonLabel();
+            SyncProfileLoadoutIfLoggedIn();
+            ShowCallout(_clarityMode ? "竞技纯净模式已开启：统一标准糖泡轮廓并减弱震屏" : "竞技纯净模式已关闭：完整呈现外观皮肤与动态特效");
+            SetStatus(_clarityMode ? "竞技纯净模式：开启（0-P2W 高可读轮廓）" : "竞技纯净模式：关闭");
+        }
+
+        private void UpdateClarityButtonLabel()
+        {
+            if (btnClarityMode == null) return;
+            var txt = btnClarityMode.GetComponentInChildren<Text>();
+            if (txt != null) txt.text = _clarityMode ? "纯净模式:开" : "纯净模式:关";
+        }
+
+        private void UpdateMuteIcon()
+        {
+            if (muteIconImage == null || artRegistry == null) return;
+            bool muted = audioController != null && audioController.IsMuted;
+            var sp = artRegistry.GetSprite(muted ? "ui/spring-sound-toggle-v1/muted.png" : "ui/spring-sound-toggle-v1/sound-on.png");
+            if (sp != null) muteIconImage.sprite = sp;
+        }
+
+        private void SetNetStateBadge(string state)
+        {
+            if (netStateImage == null || artRegistry == null) return;
+            string key = state == "reconnecting" ? "ui/spring-network-states-v1/reconnecting.png"
+                : (state == "lost" ? "ui/spring-network-states-v1/connection-lost.png" : "ui/spring-network-states-v1/online.png");
+            var sp = artRegistry.GetSprite(key);
+            if (sp != null) netStateImage.sprite = sp;
+        }
+
+        private void ShowCallout(string text)
+        {
+            if (string.IsNullOrEmpty(text) || calloutText == null) return;
+            calloutText.text = text;
+            if (calloutBanner != null) calloutBanner.SetActive(true);
+            _calloutTimer = 3.5f;
+        }
+
+        private void HandleBattleConnected()
+        {
+            StopAutoReconnect();
+            SetNetStateBadge("online");
+        }
+
+        private void HandleBattleDisconnected()
+        {
+            if (!_inBattle || _matchFinished || _sandbox.IsActive || string.IsNullOrEmpty(_activeRoomId)) return;
+            SetNetStateBadge("reconnecting");
+            if (_reconnectRoutine == null)
+                _reconnectRoutine = StartCoroutine(AutoReconnectCoroutine());
+        }
+
+        private void StopAutoReconnect()
+        {
+            if (_reconnectRoutine != null)
+            {
+                StopCoroutine(_reconnectRoutine);
+                _reconnectRoutine = null;
+            }
+        }
+
+        private IEnumerator AutoReconnectCoroutine()
+        {
+            float[] backoffs = { 1.0f, 2.0f, 4.0f };
+            for (int i = 0; i < backoffs.Length; i++)
+            {
+                if (!_inBattle || _matchFinished || string.IsNullOrEmpty(_activeRoomId)) { _reconnectRoutine = null; yield break; }
+                ShowCallout($"网络波动，正在自动重连 ({i + 1}/{backoffs.Length})...");
+                yield return new WaitForSecondsRealtime(backoffs[i]);
+                if (!_inBattle || _matchFinished || networkClient == null) { _reconnectRoutine = null; yield break; }
+
+                bool done = false;
+                bool ok = false;
+                RoomStartRespDto resp = default;
+                yield return networkClient.PostJson<RoomStartReqDto, RoomStartRespDto>(
+                    "/api/v1/rooms/reconnect",
+                    new RoomStartReqDto { room_id = _activeRoomId },
+                    (rOk, rData, _) => { ok = rOk && rData.ok; resp = rData; done = true; });
+                if (done && ok)
+                {
+                    networkClient.ConnectBattle(resp.battle_ws_url, resp.room_id, resp.ticket);
+                    _reconnectRoutine = null;
+                    yield break;
+                }
+            }
+            SetNetStateBadge("lost");
+            ShowCallout("重连失败，请检查网络或返回灵葫堂重新开局");
+            _reconnectRoutine = null;
+        }
+
+        public void StartOfflineSandbox(string mode)
+        {
+            _sandbox.Start(_heroes[_heroIndex], _skins[_skinIndex], mode, "resonance_spring_wealth_hall", _botDifficulties[_botDifficultyIndex]);
+            EnterBattleUi();
+            var initial = _sandbox.Step(0.0f);
+            HandleBattleSnapshot(initial);
+        }
+
+        public void OnClickCycleBotDifficulty()
+        {
+            _botDifficultyIndex = (_botDifficultyIndex + 1) % _botDifficulties.Length;
+            SetStatus($"已切换拟人演武AI档位：【{_botDifficultyNames[_botDifficultyIndex]}】（0数值差异，仅调反应节奏与连环预判深度）");
+        }
+
+        private void OnClickSwitchHero()
+        {
+            _heroIndex = (_heroIndex + 1) % _heroes.Length;
+            UpdateSelectionHighlights();
+            SyncProfileLoadoutIfLoggedIn();
+            SetStatus($"已切换经典主角：{_heroNames[_heroIndex]}（全员基础战斗数值完全一致，0-P2W）");
+        }
+
+        private void OnClickSwitchBubbleSkin()
+        {
+            _skinIndex = (_skinIndex + 1) % _skins.Length;
+            UpdateSelectionHighlights();
+            SyncProfileLoadoutIfLoggedIn();
+            SetStatus($"已切换纯外观糖泡皮肤：{_skinNames[_skinIndex]}（0数值加成）");
+        }
+
+        private void UpdateSelectionHighlights()
+        {
+            if (heroPortraitImages != null)
+            {
+                for (int i = 0; i < heroPortraitImages.Length; i++)
+                {
+                    if (heroPortraitImages[i] == null) continue;
+                    bool sel = i == _heroIndex;
+                    heroPortraitImages[i].color = sel ? Color.white : new Color(0.65f, 0.65f, 0.65f, 0.85f);
+                    heroPortraitImages[i].transform.localScale = sel ? new Vector3(1.06f, 1.06f, 1f) : Vector3.one;
+                }
+            }
+            if (bubbleSkinPreviewImages != null)
+            {
+                for (int i = 0; i < bubbleSkinPreviewImages.Length; i++)
+                {
+                    if (bubbleSkinPreviewImages[i] == null) continue;
+                    bool sel = (_skinIndex == i + 1);
+                    bubbleSkinPreviewImages[i].color = sel ? Color.white : new Color(0.70f, 0.70f, 0.70f, 0.88f);
+                    bubbleSkinPreviewImages[i].transform.localScale = sel ? new Vector3(1.08f, 1.08f, 1f) : Vector3.one;
+                }
+            }
+        }
+
+        private void SyncProfileLoadoutIfLoggedIn()
+        {
+            if (string.IsNullOrEmpty(networkClient?.AuthToken) || _profile.save_version <= 0) return;
+            var saveReq = new ProfileSaveReqDto
+            {
+                expected_version = _profile.save_version,
+                selected_hero_id = _heroes[_heroIndex],
+                equipped_bubble = string.IsNullOrEmpty(_skins[_skinIndex]) ? "" : "bubble_" + _skins[_skinIndex],
+                equipped_outfit = _profile.equipped_outfit,
+                equipped_resonance = _profile.equipped_resonance,
+                equipped_frame = _profile.equipped_frame,
+                equipped_companion = _profile.equipped_companion,
+                equipped_mount_skin = _profile.equipped_mount_skin,
+                equipped_dye = _profile.equipped_dye,
+                competitive_clarity_mode = _profile.competitive_clarity_mode
+            };
+            StartCoroutine(networkClient.PostJson<ProfileSaveReqDto, ProfileRespDto>("/api/v1/profile/save", saveReq, (ok, resp, _) =>
+            {
+                if (ok && resp.ok) _profile = resp.profile;
+            }));
         }
 
         private void ApplyInitialSprites()
@@ -166,18 +534,22 @@ namespace Linghu.Gameplay
 
         public void OnClickLogin()
         {
-            var ticket = _platform.AcquireLoginTicket("linghu_player_01", "青云道童");
+            var ticket = _platform.AcquireLoginTicket("linghu_player_01", _heroNames[_heroIndex]);
             var req = new LoginReqDto { user_id = ticket.userId, nickname = ticket.nickname, platform = ticket.platformId };
             StartCoroutine(networkClient.PostJson<LoginReqDto, LoginRespDto>("/api/v1/auth/login", req, (ok, resp, err) =>
             {
                 if (!ok || !resp.ok)
                 {
-                    SetStatus("登录失败（请确认本地双服已启动）：" + err);
+                    SetStatus("联机服未启动（可点「离线演武」单机试玩，或先运行 tools/dev_stack.ps1）：" + err);
                     return;
                 }
                 networkClient.AuthToken = resp.token;
                 _profile = resp.profile;
+                _clarityMode = _profile.competitive_clarity_mode;
+                if (arenaView != null) arenaView.competitiveClarityMode = _clarityMode;
+                UpdateClarityButtonLabel();
                 _platform.SyncCloudSaveMetadata(_profile.save_version, _profile.selected_hero_id);
+                SyncProfileLoadoutIfLoggedIn();
                 SetStatus($"已登录 {_profile.nickname} | 玉璧:{_profile.jade_balance} | 外观币:{_profile.cosmetic_coins} | 蓄水池:{_profile.reservoir_coins}");
                 StartCoroutine(networkClient.GetJson<CatalogDto>("/api/v1/catalog", (cok, cat, cerr) =>
                 {
@@ -188,43 +560,30 @@ namespace Linghu.Gameplay
 
         public void OnClickCreateAndStart(string mode, string affix)
         {
-            OnClickCreatePartyRoom(mode, affix, "", mode == "coop_expedition" ? _selectedChapter : "", false, "");
-        }
-
-        public void OnClickCreatePartyRoom(string mode, string affix, string secondaryAffix, string chapter, bool useGoldenScroll, string duelTitle)
-        {
+            if (string.IsNullOrEmpty(networkClient?.AuthToken))
+            {
+                StartOfflineSandbox(mode);
+                return;
+            }
             _selectedAffix = affix;
             var createReq = new RoomCreateReqDto
             {
                 mode = mode,
                 map_id = "spring_town_01",
                 affix = affix,
-                secondary_affix = secondaryAffix,
-                expedition_chapter = chapter,
-                use_golden_scroll = useGoldenScroll,
-                public_duel_title = duelTitle
+                bot_difficulty = _botDifficulties[_botDifficultyIndex]
             };
             StartCoroutine(networkClient.PostJson<RoomCreateReqDto, RoomRespDto>("/api/v1/rooms/create", createReq, (ok, resp, err) =>
             {
-                if (!ok || !resp.ok)
-                {
-                    SetStatus("建房失败：" + err);
-                    return;
-                }
+                if (!ok || !resp.ok) { SetStatus("建房失败：" + err); return; }
                 _activeRoomId = resp.room.room_id;
                 _platform.ShareFriendRoomInvite(_activeRoomId, mode);
                 StartCoroutine(networkClient.PostJson<RoomStartReqDto, RoomStartRespDto>("/api/v1/rooms/start",
                     new RoomStartReqDto { room_id = _activeRoomId }, (sok, sresp, serr) =>
                     {
-                        if (!sok || !sresp.ok)
-                        {
-                            SetStatus("开局失败：" + serr);
-                            return;
-                        }
-                        string affixText = string.IsNullOrEmpty(sresp.secondary_affix) ? _selectedAffix : $"{_selectedAffix}+{sresp.secondary_affix}";
-                        string duelTag = sresp.golden_duel_active ? " | 朱金公开擂台" : "";
-                        string dlcTag = sresp.host_shared_dlc ? " | 房主共享DLC免票" : "";
-                        SetStatus($"房间 {_activeRoomId} 开战！词缀:{affixText} | 共鸣:{sresp.team_resonance_skin}{dlcTag}{duelTag}");
+                        if (!sok || !sresp.ok) { SetStatus("开局失败：" + serr); return; }
+                        EnterBattleUi();
+                        SetStatus($"联机房间 {_activeRoomId} 开战！词缀:{_selectedAffix}");
                         networkClient.ConnectBattle(sresp.battle_ws_url, sresp.room_id, sresp.ticket);
                     }));
             }));
@@ -240,11 +599,7 @@ namespace Linghu.Gameplay
                 combat_bonus = 0,
                 is_gacha = false
             };
-            if (!LinghuFairPlayGuard.ValidateShopItem(sample, out string reason))
-            {
-                SetStatus(reason);
-                return;
-            }
+            if (!LinghuFairPlayGuard.ValidateShopItem(sample, out string reason)) { SetStatus(reason); return; }
             if (!_platform.RequestFairPurchase(sample.item_id, sample.price_jade, sample.combat_bonus, sample.is_gacha, out string receipt, out string perr))
             {
                 SetStatus(perr);
@@ -253,7 +608,7 @@ namespace Linghu.Gameplay
             var req = new ShopPurchaseReqDto { receipt_id = receipt, item_id = sample.item_id };
             StartCoroutine(networkClient.PostJson<ShopPurchaseReqDto, ShopPurchaseRespDto>("/api/v1/shop/purchase", req, (ok, resp, err) =>
             {
-                if (!ok || !resp.ok) { SetStatus("购买提示：" + err); return; }
+                if (!ok || !resp.ok) { SetStatus("购买提示（需先登录联机服）：" + err); return; }
                 _profile = resp.profile;
                 SetStatus($"已直购 0 数值外观【{sample.name}】，剩余玉璧:{_profile.jade_balance}");
             }));
@@ -261,236 +616,128 @@ namespace Linghu.Gameplay
 
         public void OnClickVoluntaryAdReward()
         {
-            if (!LinghuFairPlayGuard.ValidateAdSlot("voluntary_rewarded", "cosmetic_coins", _lastSnapshot.mode, out string reason))
-            {
-                SetStatus(reason);
-                return;
-            }
+            if (!LinghuFairPlayGuard.ValidateAdRequest("voluntary_rewarded", out string reason)) { SetStatus(reason); return; }
             _platform.RequestVoluntaryRewardedAd(_profile.ad_free_card_owned, out bool skipped, out string adStatus);
-            var req = new AdRewardReqDto { ad_type = "voluntary_rewarded", ad_slot = "cosmetic_coins", mode = _lastSnapshot.mode };
+            var req = new AdRewardReqDto { ad_type = "voluntary_rewarded" };
             StartCoroutine(networkClient.PostJson<AdRewardReqDto, AdRewardRespDto>("/api/v1/ads/reward", req, (ok, resp, err) =>
             {
-                if (!ok || !resp.ok) { SetStatus("领奖失败：" + err); return; }
+                if (!ok || !resp.ok) { SetStatus("领奖提示（需先登录联机服）：" + err); return; }
                 _profile = resp.profile;
-                SetStatus($"{adStatus} | 跳过广告:{resp.ad_skipped || skipped} | 外观币+{resp.coins_granted}（本周 {resp.weekly_used}/{resp.weekly_cap}）");
-            }));
-        }
-
-        public void OnClickCoopRevive()
-        {
-            string mode = string.IsNullOrEmpty(_lastSnapshot.mode) ? "classic_pvp" : _lastSnapshot.mode;
-            if (!LinghuFairPlayGuard.ValidateAdSlot("voluntary_rewarded", "coop_revive_once", mode, out string reason))
-            {
-                SetStatus(reason);
-                return;
-            }
-            _platform.RequestVoluntaryRewardedAd(_profile.ad_free_card_owned, out _, out string adStatus);
-            var req = new AdRewardReqDto { ad_type = "voluntary_rewarded", ad_slot = "coop_revive_once", mode = mode };
-            StartCoroutine(networkClient.PostJson<AdRewardReqDto, AdRewardRespDto>("/api/v1/ads/reward", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok || !resp.revive_granted) { SetStatus("探险续命提示：" + err); return; }
-                _profile = resp.profile;
-                networkClient?.SendBattleCommand("coop_revive");
-                SetStatus($"{adStatus} | 合作探险单局唯一自愿续命已触发（仅限PVE）");
+                SetStatus($"{adStatus} | 跳过广告:{resp.ad_skipped || skipped} | 外观币+{resp.coins_granted}");
             }));
         }
 
         public void OnClickClaimPass()
         {
-            var req = new PassActionReqDto { pass_id = _profile.active_pass_id };
-            StartCoroutine(networkClient.PostJson<PassActionReqDto, PassClaimRespDto>("/api/v1/pass/claim", req, (ok, resp, err) =>
+            var req = new RoomStartReqDto { room_id = "" };
+            StartCoroutine(networkClient.PostJson<RoomStartReqDto, LoginRespDto>("/api/v1/pass/claim", req, (ok, resp, err) =>
             {
-                if (!ok || !resp.ok) { SetStatus("通行证领取提示：" + err); return; }
-                _profile = resp.profile;
-                int itemCnt = resp.granted_items != null ? resp.granted_items.Length : 0;
-                SetStatus($"已领取【{resp.pass_id}】永不过期奖励：外观币+{resp.granted_coins}，外观+{itemCnt}件");
-            }));
-        }
-
-        public void OnClickSwitchTravelPass()
-        {
-            string nextPass = _profile.active_pass_id == "pass_lantern_vol2" ? "pass_spring_vol1" : "pass_lantern_vol2";
-            var req = new PassActionReqDto { pass_id = nextPass };
-            StartCoroutine(networkClient.PostJson<PassActionReqDto, PassSelectRespDto>("/api/v1/pass/select", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok) { SetStatus("切换手记失败：" + err); return; }
-                _profile = resp.profile;
-                SetStatus($"已零消耗切换在研手记书架至【{resp.active_pass_id}】（永不绝版，进度独立保留）");
-            }));
-        }
-
-        public void OnClickStartFreeTrial(string itemId)
-        {
-            var req = new WardrobeTrialReqDto { item_id = itemId };
-            StartCoroutine(networkClient.PostJson<WardrobeTrialReqDto, WardrobeTrialRespDto>("/api/v1/wardrobe/trial", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok) { SetStatus("1小时试穿提示：" + err); return; }
-                _profile = resp.profile;
-                string quotaTag = resp.used_party_quota ? "（消耗派对卡本周随心试穿）" : "（免费体验）";
-                SetStatus($"已开启【{resp.trial_item_id}】1小时试穿{quotaTag}，到期自动还原，0数值加成");
-            }));
-        }
-
-        public void OnClickBuyChoiceBox(string boxId, string chosenItemId)
-        {
-            var box = new ChoiceBoxDefDto
-            {
-                box_id = boxId,
-                name = "新春秘宝四选一自选匣",
-                candidate_ids = new[] { "bubble_1189", "bubble_1445", "companion_jade_panda", "mount_golden_pumpkin_cart" },
-                price_jade = 120,
-                combat_bonus = 0,
-                is_gacha = false
-            };
-            if (!LinghuFairPlayGuard.ValidateChoiceBox(box, chosenItemId, out string reason))
-            {
-                SetStatus(reason);
-                return;
-            }
-            if (!_platform.RequestFairPurchase(boxId, box.price_jade, box.combat_bonus, box.is_gacha, out string receipt, out string perr))
-            {
-                SetStatus(perr);
-                return;
-            }
-            var req = new ShopPurchaseReqDto { receipt_id = receipt, choice_box_id = boxId, chosen_item_id = chosenItemId };
-            StartCoroutine(networkClient.PostJson<ShopPurchaseReqDto, ShopPurchaseRespDto>("/api/v1/shop/purchase", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok) { SetStatus("自选匣提示：" + err); return; }
-                _profile = resp.profile;
-                SetStatus($"已通过明码自选匣直购【{chosenItemId}】（绝不抽卡），剩余玉璧:{_profile.jade_balance}");
-            }));
-        }
-
-        public void OnClickShareOrCopyOutfit()
-        {
-            if (string.IsNullOrEmpty(_lastOutfitCode))
-            {
-                StartCoroutine(networkClient.PostJson<RoomStartReqDto, OutfitCodeRespDto>("/api/v1/wardrobe/outfit_code", new RoomStartReqDto(), (ok, resp, err) =>
-                {
-                    if (!ok || !resp.ok) { SetStatus("导出穿搭码失败：" + err); return; }
-                    _lastOutfitCode = resp.outfit_code;
-                    GUIUtility.systemCopyBuffer = _lastOutfitCode;
-                    SetStatus($"已复制自由穿搭码 {_lastOutfitCode}（好友可一键85折缺件抄作业）");
-                }));
-                return;
-            }
-            var req = new CopyOutfitReqDto { outfit_code = _lastOutfitCode, confirm_purchase = false };
-            StartCoroutine(networkClient.PostJson<CopyOutfitReqDto, CopyOutfitRespDto>("/api/v1/wardrobe/copy_outfit", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok) { SetStatus("穿搭校验提示：" + err); return; }
-                int miss = resp.missing_items != null ? resp.missing_items.Length : 0;
-                SetStatus($"穿搭码核对完成：缺 {miss} 件外观，85折补齐仅需 {resp.discount_jade} 玉璧（原价 {resp.original_jade}）");
-            }));
-        }
-
-        public void OnClickBindSwornPact(string partnerUserId)
-        {
-            var req = new SwornPactReqDto { partner_user_id = partnerUserId };
-            StartCoroutine(networkClient.PostJson<SwornPactReqDto, SwornPactRespDto>("/api/v1/social/pact", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok) { SetStatus("搭子契约提示：" + err); return; }
-                _profile = resp.profile;
-                SetStatus($"已与 {resp.partner_user_id} 结成同心搭子（同局互救触发合体特效，0战斗数值）");
-            }));
-        }
-
-        public void OnClickCastFirework()
-        {
-            if (networkClient != null && networkClient.IsBattleConnected)
-            {
-                networkClient.SendBattleCommand("cast_firework");
-                SetStatus("已燃放局内庆功烟花（全房同乐，单局上限5次防遮挡）");
-                return;
-            }
-            if (string.IsNullOrEmpty(_activeRoomId))
-            {
-                SetStatus("请先创建或加入房间后再燃放全房同乐烟花");
-                return;
-            }
-            StartCoroutine(networkClient.PostJson<FireworkReqDto, FireworkRespDto>("/api/v1/rooms/firework",
-                new FireworkReqDto { room_id = _activeRoomId }, (ok, resp, err) =>
-                {
-                    if (!ok || !resp.ok) { SetStatus("庆功烟花提示：" + err); return; }
-                    _profile = resp.profile;
-                    SetStatus($"全房庆功烟花已绽放（第 {resp.firework_count} 发），{resp.gifted_members} 位队友共沾喜气（周上限 {resp.weekly_cap} 铜钱）");
-                }));
-        }
-
-        public void OnClickToggleCompetitiveClarity()
-        {
-            bool nextClarity = !_profile.competitive_clarity_mode;
-            var req = new ProfileSaveReqDto
-            {
-                expected_version = _profile.save_version,
-                selected_hero_id = string.IsNullOrEmpty(_profile.selected_hero_id) ? _selectedHero : _profile.selected_hero_id,
-                equipped_bubble = _profile.equipped_bubble,
-                equipped_outfit = _profile.equipped_outfit,
-                equipped_resonance = _profile.equipped_resonance,
-                equipped_frame = _profile.equipped_frame,
-                equipped_companion = _profile.equipped_companion,
-                equipped_mount_skin = _profile.equipped_mount_skin,
-                equipped_dye = _profile.equipped_dye,
-                competitive_clarity_mode = nextClarity
-            };
-            StartCoroutine(networkClient.PostJson<ProfileSaveReqDto, ProfileRespDto>("/api/v1/profile/save", req, (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok)
-                {
-                    _profile.competitive_clarity_mode = nextClarity;
-                    SetStatus($"本地已切换【竞技清晰模式：{(nextClarity ? "开" : "关")}】（保护15×13格走位与爆泡视野）");
-                    return;
-                }
-                _profile = resp.profile;
-                SetStatus($"已云同步【竞技清晰模式：{(_profile.competitive_clarity_mode ? "开" : "关")}】（大型特效半透明，脚底判定绝对清晰）");
+                SetStatus(ok ? "已领取永不过期游历通行证可领奖励（绝不赛季清零）" : "通行证提示（需先登录联机服）：" + err);
             }));
         }
 
         private void HandleBattleSnapshot(BattleSnapshotDto snap)
         {
-            _lastSnapshot = snap;
-            int pCount = snap.players != null ? snap.players.Length : 0;
+            if (arenaView != null) arenaView.RenderSnapshot(snap);
+
             int bCount = snap.bubbles != null ? snap.bubbles.Length : 0;
+            DispatchSnapshotEventsUiAndAudio(snap, !_sandbox.IsActive);
+            if (!_sandbox.IsActive && (snap.events == null || snap.events.Length == 0) && bCount > _prevBubbleCount)
+                audioController?.PlaySfx("bubble-place");
+            _prevBubbleCount = bCount;
+
+            int pCount = snap.players != null ? snap.players.Length : 0;
             int tCount = snap.triggers != null ? snap.triggers.Length : 0;
-            string affixText = string.IsNullOrEmpty(snap.secondary_affix) ? snap.affix : $"{snap.affix}+{snap.secondary_affix}";
-            string bossLine = snap.boss.active ? $" | 首领:{snap.boss.name} HP {snap.boss.hp}/{snap.boss.max_hp}({snap.boss.phase})" : "";
-            string duelLine = snap.golden_duel_active ? $" | 朱金擂台:{snap.public_duel_title}" : "";
-            string clarityTag = _profile.competitive_clarity_mode ? " | 清晰视野:开" : "";
-            string extraSelf = "";
-            if (snap.players != null)
-            {
-                for (int i = 0; i < snap.players.Length; i++)
-                {
-                    var pl = snap.players[i];
-                    if (pl.user_id == _profile.user_id)
-                    {
-                        if (!string.IsNullOrEmpty(pl.companion_id))
-                            extraSelf += $" | 灵伴:{pl.companion_id}({(pl.companion_stage >= 2 ? "成年" : "幼体")})";
-                        if (pl.mount_visual_active)
-                            extraSelf += $" | 座驾:{pl.mount_skin_id}";
-                        if (pl.bond_rescues > 0)
-                            extraSelf += $" | 搭子合体救:{pl.bond_rescues}";
-                        break;
-                    }
-                }
-            }
+            string bossAlert = snap.boss.telegraph_sec > 0.05f ? " [蓄力预警!]" : (snap.boss.enraged ? " [狂暴]" : "");
+            string bossLine = snap.boss.active ? $" | 首领:{snap.boss.name} HP {snap.boss.hp}/{snap.boss.max_hp}({snap.boss.phase}){bossAlert}" : "";
+            string diffTag = string.IsNullOrEmpty(snap.bot_difficulty) ? "" : $" AI:{snap.bot_difficulty}";
             if (battleHudText != null)
             {
-                battleHudText.text = $"模式:{snap.mode} 词缀:{affixText} 剩余:{snap.remaining_sec:F1}s | 玩家:{pCount} 泡泡:{bCount} 机关:{tCount} 波次:{snap.wave}{bossLine}{duelLine}{extraSelf}{clarityTag}";
+                battleHudText.text = $"模式:{snap.mode} 词缀:{snap.affix}{diffTag} 剩余:{snap.remaining_sec:F1}s | 角色:{pCount} 泡泡:{bCount} 机关:{tCount} 波次:{snap.wave}{bossLine} | WASD走位 Space放泡 E铜针 F踢泡 G推箱";
             }
-            if (snap.events != null && snap.events.Length > 0)
+            if (snap.phase == "finished" && settlementPanel != null && !settlementPanel.activeSelf)
             {
-                var lastEv = snap.events[snap.events.Length - 1];
-                if (lastEv.kind == "bond_rescue")
-                    SetStatus($"同心搭子合体救援！{lastEv.actor_id} 救出了 {lastEv.detail}（0数值纯特效）");
-                else if (lastEv.kind == "mount_transform")
-                    SetStatus($"道具触发专属座驾换肤：{lastEv.detail}（移速全员一致）");
-                else if (lastEv.kind == "celebration_firework")
-                    SetStatus($"全房庆功烟花绽放（{lastEv.detail}）");
+                _matchFinished = true;
+                StopAutoReconnect();
+                settlementPanel.SetActive(true);
+                inputController?.ClearAll();
+                focusNavigator?.SetModalOverlay(hudCanvasGroup, btnSettlementClose);
+                audioController?.DuckBgm(1.6f, 0.30f);
+
+                string crestKey = snap.winner_team == 1 ? "ui/results/victory.png"
+                    : (snap.winner_team == 2 ? "ui/results/defeat.png" : "ui/results/draw.png");
+                if (settlementCrestImage != null && artRegistry != null)
+                {
+                    var crest = artRegistry.GetSprite(crestKey);
+                    if (crest != null) settlementCrestImage.sprite = crest;
+                }
+                if (settlementText != null)
+                {
+                    settlementText.text = snap.winner_team == 1
+                        ? "大获全胜！奖励已记入永不过期游历通行证"
+                        : (snap.winner_team == 2 ? "再接再厉！随时再来一局无体力限制" : "势均力敌！双方握手言和");
+                }
+                if (!_sandbox.IsActive)
+                    audioController?.PlaySfx(snap.winner_team == 1 ? "victory" : (snap.winner_team == 2 ? "defeat" : "draw"), 0f, 0.5f);
             }
-            if (snap.phase == "finished")
+        }
+
+        private void DispatchSnapshotEventsUiAndAudio(BattleSnapshotDto snap, bool playAudio)
+        {
+            if (snap.events == null) return;
+            if (snap.tick < _audioLastTick)
             {
-                SetStatus($"对局结束！胜方队伍: Team {snap.winner_team}（结算与灵伴陪伴成长已自动回传平台服）");
+                _audioSeenEvents.Clear();
+                _audioLastTick = -1;
             }
+            foreach (var ev in snap.events)
+            {
+                if (ev.tick < _audioLastTick) continue;
+                string key = $"{ev.tick}|{ev.kind}|{ev.actor_id}|{ev.detail}";
+                if (!_audioSeenEvents.Add(key)) continue;
+                _audioLastTick = Mathf.Max(_audioLastTick, ev.tick);
+
+                switch (ev.kind)
+                {
+                    case "ai_callout": ShowCallout($"【道友喊话】{ev.detail}"); break;
+                    case "wave_start": ShowCallout(ev.detail); break;
+                    case "boss_arrival": ShowCallout($"首领降临：{ev.detail}"); break;
+                    case "boss_telegraph": ShowCallout("首领蓄力施法！速走位或踩地图机关破招"); break;
+                    case "boss_enrage": ShowCallout("首领狂暴！注意脚下预警光圈"); break;
+                    case "boss_trigger_stun": ShowCallout("机关命中！首领陷入眩晕"); break;
+                    case "bond_rescue": ShowCallout("金兰同心救援成功！"); break;
+                    case "celebration_firework": ShowCallout("全房同乐庆功烟花绽放！"); break;
+                }
+
+                if (!playAudio || audioController == null) continue;
+                switch (ev.kind)
+                {
+                    case "bubble_place": audioController.PlaySfx("bubble-place"); break;
+                    case "bubble_burst": audioController.PlaySfx("bubble-burst"); break;
+                    case "bubble_kick": audioController.PlaySfx("bubble-kick"); break;
+                    case "box_push": audioController.PlaySfx("wood-push"); break;
+                    case "player_trapped":
+                    case "minion_trap": audioController.PlaySfx("trapped"); break;
+                    case "needle_escape": audioController.PlaySfx("needle"); break;
+                    case "rescued":
+                    case "bond_rescue": audioController.PlaySfx("rescued"); break;
+                    case "respawn":
+                    case "coop_revive": audioController.PlaySfx("respawn"); break;
+                    case "pickup": audioController.PlaySfx("pickup"); break;
+                    case "bun_delivery": audioController.PlaySfx("bun-delivery"); break;
+                    case "eliminated":
+                    case "popped": audioController.PlaySfx("eliminated"); break;
+                    case "boss_hit":
+                    case "boss_trigger_stun": audioController.PlaySfx("damage"); break;
+                    case "wave_start":
+                    case "boss_arrival":
+                    case "boss_enrage":
+                        audioController.DuckBgm(1.0f, 0.40f);
+                        audioController.PlaySfx("wave");
+                        break;
+                }
+            }
+            if (_audioSeenEvents.Count > 128) _audioSeenEvents.Clear();
         }
 
         private void SetStatus(string msg)

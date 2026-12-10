@@ -1,6 +1,8 @@
 using System;
+using System.Collections;
 using System.IO;
 using UnityEngine;
+using UnityEngine.Networking;
 
 namespace Linghu.Art
 {
@@ -25,8 +27,8 @@ namespace Linghu.Art
     }
 
     /// <summary>
-    /// Reads StreamingAssets/cdn_manifest.json and enforces the < 4 MiB minigame initial boot package budget
-    /// while streaming remote CDN bundles on demand for WebGL/WeChat/Douyin/Poki platforms.
+    /// Reads StreamingAssets/cdn_manifest.json across Desktop (File I/O) and WebGL/Android (UnityWebRequest)
+    /// and enforces the < 4 MiB minigame initial boot package budget.
     /// </summary>
     public sealed class LinghuRemoteAssetLoader : MonoBehaviour
     {
@@ -37,10 +39,33 @@ namespace Linghu.Art
         public bool LoadLocalManifest()
         {
             string path = Path.Combine(Application.streamingAssetsPath, "cdn_manifest.json");
-            if (!File.Exists(path)) return false;
+            if (path.Contains("://") || !File.Exists(path)) return false;
             string json = File.ReadAllText(path);
             Manifest = JsonUtility.FromJson<CdnManifestDto>(json);
             return Manifest.bundles != null && Manifest.bundles.Length > 0;
+        }
+
+        public IEnumerator LoadLocalManifestCoroutine(Action<bool> onComplete = null)
+        {
+            if (LoadLocalManifest())
+            {
+                onComplete?.Invoke(true);
+                yield break;
+            }
+            string url = Application.streamingAssetsPath.TrimEnd('/', '\\') + "/cdn_manifest.json";
+            using var req = UnityWebRequest.Get(url);
+            yield return req.SendWebRequest();
+            if (req.result == UnityWebRequest.Result.Success && !string.IsNullOrEmpty(req.downloadHandler.text))
+            {
+                try
+                {
+                    Manifest = JsonUtility.FromJson<CdnManifestDto>(req.downloadHandler.text);
+                    onComplete?.Invoke(Manifest.bundles != null && Manifest.bundles.Length > 0);
+                    yield break;
+                }
+                catch { }
+            }
+            onComplete?.Invoke(false);
         }
     }
 }

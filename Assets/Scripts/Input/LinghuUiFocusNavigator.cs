@@ -5,7 +5,7 @@ using UnityEngine.UI;
 namespace Linghu.Input
 {
     /// <summary>
-    /// Maintains explicit UGUI EventSystem focus for Gamepad/Keyboard/Console navigation (never mouse-only).
+    /// Maintains explicit UGUI EventSystem focus & modal focus trapping for Gamepad/Keyboard/Console navigation.
     /// </summary>
     public sealed class LinghuUiFocusNavigator : MonoBehaviour
     {
@@ -17,6 +17,29 @@ namespace Linghu.Input
             EnsureFocus();
         }
 
+        /// <summary>
+        /// Traps focus inside an active modal dialog by locking underlying canvas interaction.
+        /// </summary>
+        public void SetModalOverlay(CanvasGroup underlyingGroup, Selectable modalDefault)
+        {
+            if (underlyingGroup != null)
+            {
+                underlyingGroup.interactable = false;
+                underlyingGroup.blocksRaycasts = false;
+            }
+            if (modalDefault != null) SetInitialFocus(modalDefault);
+        }
+
+        public void ClearModalOverlay(CanvasGroup underlyingGroup, Selectable restoreDefault)
+        {
+            if (underlyingGroup != null)
+            {
+                underlyingGroup.interactable = true;
+                underlyingGroup.blocksRaycasts = true;
+            }
+            if (restoreDefault != null) SetInitialFocus(restoreDefault);
+        }
+
         private void OnEnable()
         {
             EnsureFocus();
@@ -25,15 +48,16 @@ namespace Linghu.Input
         private void Update()
         {
             if (EventSystem.current == null) return;
-            if (EventSystem.current.currentSelectedGameObject == null && firstSelected != null && firstSelected.interactable)
+            var cur = EventSystem.current.currentSelectedGameObject;
+            if (cur == null || !cur.activeInHierarchy)
             {
-                EventSystem.current.SetSelectedGameObject(firstSelected.gameObject);
+                EnsureFocus();
             }
         }
 
         public void EnsureFocus()
         {
-            if (EventSystem.current != null && firstSelected != null && firstSelected.interactable)
+            if (EventSystem.current != null && firstSelected != null && firstSelected.gameObject.activeInHierarchy && firstSelected.interactable)
             {
                 EventSystem.current.SetSelectedGameObject(firstSelected.gameObject);
             }

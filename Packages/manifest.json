@@ -2,6 +2,7 @@
   "dependencies": {
     "com.unity.addressables": "4.2.0",
     "com.unity.feature.2d": "3.0.0",
+    "com.unity.render-pipelines.universal": "17.7.0",
     "com.unity.ugui": "7.0.0",
     "com.unity.modules.accessibility": "1.0.0",
     "com.unity.modules.animationcore": "1.0.0",

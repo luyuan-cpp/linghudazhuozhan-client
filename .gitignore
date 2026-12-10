@@ -20,5 +20,7 @@
 # Runtime art is synced on demand from the LFS art submodule (zero duplicate binaries in client repo)
 /Assets/Art/
 /Assets/Art.meta
+/Assets/Atlases/
+/Assets/Atlases.meta
 /Assets/Resources/LinghuArtRegistry.asset
 /Assets/Resources/LinghuArtRegistry.asset.meta
