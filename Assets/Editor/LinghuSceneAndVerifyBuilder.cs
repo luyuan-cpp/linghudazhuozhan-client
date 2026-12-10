@@ -35,18 +35,23 @@ namespace Linghu.Editor
             public bool web_release_settings_verified;
             public bool touch_controls_wired;
             public bool clarity_and_hud_badges_wired;
+            public bool community_controls_wired;
             public int total_sprites_bound;
             public int total_audio_bound;
             public int nine_slice_expected;
             public int nine_slice_verified;
             public int d48dead2_frames_verified;
             public int arena_core_sprites_verified;
+            public int shop_asset_keys_expected;
+            public int shop_asset_keys_verified;
             public int classic_heroes_verified;
             public int bubble_skins_verified;
             public int platform_adapters_verified;
             public bool fairplay_p2w_guard_blocked;
             public bool fairplay_gacha_guard_blocked;
             public bool fairplay_interstitial_blocked;
+            public bool fairplay_cup_gambling_blocked;
+            public bool fairplay_season_cycle_verified;
             public bool json_roundtrip_ok;
             public bool event_system_present;
             public long cdn_boot_bytes;
@@ -255,6 +260,36 @@ namespace Linghu.Editor
                 foreach (var k in arenaKeys)
                     if (registry.GetSprite(k) != null) report.arena_core_sprites_verified++;
 
+                // Verify every distinct ShopItem.AssetKey declared in catalog.go resolves to a real sprite
+                string[] shopAssetKeys =
+                {
+                    "ui/spring-festival-v6/primary_btn_spring.png",
+                    "ui/spring-festival-v6/lobby_room_bg_spring.png",
+                    "effects/bubbles/skins/1189/00.png",
+                    "effects/bubbles/skins/1445/00.png",
+                    "ui/spring-wardrobe-portraits-v1/guan-yu/sunset.png",
+                    "ui/spring-wardrobe-portraits-v1/guan-yu/moon.png",
+                    "ui/spring-wardrobe-portraits-v1/lin-chong/sunset.png",
+                    "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png",
+                    "ui/spring-wardrobe-portraits-v1/zhao-yun/moon.png",
+                    "ui/spring-festival-v6/login_bg_spring.png",
+                    "ui/title-plaque.png",
+                    "creatures/spring-festival-boss-arrival-v1/arrival-01.png",
+                    "ui/spring-festival-v6/seat_card_spring.png",
+                    "ui/spring-mode-badges-v1/classic.png",
+                    "ui/spring-mode-badges-v1/adventure.png",
+                    "ui/spring-mode-badges-v1/bun.png",
+                    "ui/spring-mode-badges-v1/soccer.png",
+                    "ui/spring-mode-badges-v1/push.png",
+                    "ui/spring-room-team-choice-v1/red-vermilion-bird.png",
+                    "ui/spring-festival-v1/ornaments/lantern.png",
+                    "ui/spring-festival-v1/courtyard/master-v1.png",
+                    "ui/paper-card.png"
+                };
+                report.shop_asset_keys_expected = shopAssetKeys.Length;
+                foreach (var k in shopAssetKeys)
+                    if (registry.GetSprite(k) != null) report.shop_asset_keys_verified++;
+
                 string[] heroKeys =
                 {
                     "ui/spring-festival-v6/portrait_role_1_spring.png",
@@ -268,10 +303,11 @@ namespace Linghu.Editor
                 if (registry.GetSprite("effects/bubbles/skins/1189/00.png") != null) report.bubble_skins_verified++;
                 if (registry.GetSprite("effects/bubbles/skins/1445/00.png") != null) report.bubble_skins_verified++;
 
-                BuildMainScene(registry, out bool hasEventSystem, out bool touchWired, out bool hudBadgesWired);
+                BuildMainScene(registry, out bool hasEventSystem, out bool touchWired, out bool hudBadgesWired, out bool communityWired);
                 report.event_system_present = hasEventSystem;
                 report.touch_controls_wired = touchWired;
                 report.clarity_and_hud_badges_wired = hudBadgesWired;
+                report.community_controls_wired = communityWired;
 
                 foreach (var a in PlatformServiceFactory.CreateAllForVerification())
                 {
@@ -286,24 +322,49 @@ namespace Linghu.Editor
                 report.fairplay_gacha_guard_blocked = !LinghuFairPlayGuard.ValidateShopItem(
                     new ShopItemDto { item_id = "bad_box", price_jade = 50, combat_bonus = 0, is_gacha = true }, out _);
                 report.fairplay_interstitial_blocked = !LinghuFairPlayGuard.ValidateAdRequest("forced_interstitial", out _);
+                report.fairplay_cup_gambling_blocked = !LinghuFairPlayGuard.ValidateCupPrediction(10, true, out _)
+                    && LinghuFairPlayGuard.ValidateCupPrediction(0, false, out _);
+                report.fairplay_season_cycle_verified = !LinghuFairPlayGuard.ValidateSeasonCycle(
+                    new ActiveSeasonInfoDto { never_expires = false, max_points = 12 }, out _)
+                    && LinghuFairPlayGuard.ValidateSeasonCycle(
+                    new ActiveSeasonInfoDto { never_expires = true, max_points = 12 }, out _);
 
                 var sampleSnap = new BattleSnapshotDto
                 {
                     type = "snapshot",
                     tick = 42,
                     room_id = "lhroom_verify",
-                    mode = "coop_expedition",
+                    mode = "workshop_puzzle",
                     affix = "chain_fire",
+                    puzzle_id = "puz_official_1",
+                    workshop_tile_theme = "workshop_tile_wealth_temple",
+                    bubbles_remaining = 4,
                     team_resonance_skin = "resonance_spring_wealth_hall",
+                    walls = new[] { new GridCoordDto { x = 4, y = 2 } },
                     players = new[] { new BattlePlayerDto { user_id = "u1", hero_id = "guan_yu", bubble_skin_id = "1189" } },
                     triggers = new[] { new BattleTriggerDto { element_id = 17021, frame = 2, active = true } },
                     minions = new[] { new BattleMinionDto { id = 1, kind = "dew_jade_slime", has_secondary_coat = true, hp = 2 } }
                 };
                 var back = JsonUtility.FromJson<BattleSnapshotDto>(JsonUtility.ToJson(sampleSnap));
+                var seasonBack = JsonUtility.FromJson<SeasonStateRespDto>(JsonUtility.ToJson(new SeasonStateRespDto
+                {
+                    ok = true,
+                    active_season = new ActiveSeasonInfoDto { season_term = 1, season_id = "s1_spring_wealth", max_points = 12, never_expires = true },
+                    unlocked_badges = new[] { "badge_s1_spring_wealth" }
+                }));
+                var workshopBack = JsonUtility.FromJson<WorkshopListRespDto>(JsonUtility.ToJson(new WorkshopListRespDto
+                {
+                    ok = true,
+                    puzzles = new[] { new WorkshopPuzzleDto { puzzle_id = "puz_1", status = "published", bubble_limit = 4, walls = new[] { new GridCoordDto { x = 3, y = 3 } } } }
+                }));
                 report.json_roundtrip_ok = back.room_id == "lhroom_verify"
+                    && back.puzzle_id == "puz_official_1" && back.bubbles_remaining == 4
+                    && back.walls != null && back.walls.Length == 1 && back.walls[0].x == 4
                     && back.players != null && back.players.Length == 1 && back.players[0].bubble_skin_id == "1189"
                     && back.triggers != null && back.triggers.Length == 1 && back.triggers[0].element_id == 17021
-                    && back.minions != null && back.minions.Length == 1 && back.minions[0].has_secondary_coat;
+                    && back.minions != null && back.minions.Length == 1 && back.minions[0].has_secondary_coat
+                    && seasonBack.ok && seasonBack.active_season.never_expires && seasonBack.unlocked_badges.Length == 1
+                    && workshopBack.ok && workshopBack.puzzles.Length == 1 && workshopBack.puzzles[0].walls[0].x == 3;
 
                 string cdnPath = Path.Combine(Application.streamingAssetsPath, "cdn_manifest.json");
                 if (File.Exists(cdnPath))
@@ -319,18 +380,22 @@ namespace Linghu.Editor
                     && report.web_release_settings_verified
                     && report.touch_controls_wired
                     && report.clarity_and_hud_badges_wired
+                    && report.community_controls_wired
                     && report.total_sprites_bound >= 650
                     && report.total_audio_bound >= 21
                     && report.nine_slice_expected >= 15
                     && report.nine_slice_verified == report.nine_slice_expected
                     && report.d48dead2_frames_verified == 49
                     && report.arena_core_sprites_verified == arenaKeys.Length
+                    && report.shop_asset_keys_verified == report.shop_asset_keys_expected
                     && report.classic_heroes_verified == 4
                     && report.bubble_skins_verified == 2
                     && report.platform_adapters_verified == 4
                     && report.fairplay_p2w_guard_blocked
                     && report.fairplay_gacha_guard_blocked
                     && report.fairplay_interstitial_blocked
+                    && report.fairplay_cup_gambling_blocked
+                    && report.fairplay_season_cycle_verified
                     && report.json_roundtrip_ok
                     && report.event_system_present
                     && report.cdn_boot_under_4mib;
@@ -353,7 +418,7 @@ namespace Linghu.Editor
             if (!AssetDatabase.IsValidFolder("Assets/Scenes")) AssetDatabase.CreateFolder("Assets", "Scenes");
         }
 
-        private static void BuildMainScene(LinghuArtRegistry registry, out bool hasEventSystem, out bool touchWired, out bool hudBadgesWired)
+        private static void BuildMainScene(LinghuArtRegistry registry, out bool hasEventSystem, out bool touchWired, out bool hudBadgesWired, out bool communityWired)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             if (Camera.main != null)
@@ -424,12 +489,16 @@ namespace Linghu.Editor
             var btnHero = CreateButton("BtnSwitchHero", frameImg.transform, secondarySp, "切换主角", new Vector2(0.65f, 0.15f), new Vector2(0.79f, 0.24f), 17);
             var btnSkin = CreateButton("BtnSwitchSkin", frameImg.transform, secondarySp, "切换糖泡", new Vector2(0.80f, 0.15f), new Vector2(0.94f, 0.24f), 17);
 
-            var btnShop = CreateButton("BtnFairShop", frameImg.transform, secondarySp, "0数值外观直购", new Vector2(0.05f, 0.05f), new Vector2(0.24f, 0.13f), 16);
-            var btnAd = CreateButton("BtnVoluntaryAd", frameImg.transform, secondarySp, "自愿激励/免广卡", new Vector2(0.25f, 0.05f), new Vector2(0.44f, 0.13f), 16);
-            var btnPass = CreateButton("BtnEternalPass", frameImg.transform, secondarySp, "永不过期通行证", new Vector2(0.45f, 0.05f), new Vector2(0.64f, 0.13f), 16);
-            var btnClarity = CreateButton("BtnClarityMode", frameImg.transform, secondarySp, "纯净模式:关", new Vector2(0.65f, 0.05f), new Vector2(0.80f, 0.13f), 16);
-            var btnMute = CreateButton("BtnToggleMute", frameImg.transform, secondarySp, "声音", new Vector2(0.81f, 0.05f), new Vector2(0.94f, 0.13f), 16);
-            var muteIcon = CreateImage("MuteIcon", btnMute.transform, registry.GetSprite("ui/spring-sound-toggle-v1/sound-on.png"), new Vector2(0.06f, 0.16f), new Vector2(0.32f, 0.84f), false);
+            var btnShop = CreateButton("BtnFairShop", frameImg.transform, secondarySp, "0数值直购", new Vector2(0.05f, 0.05f), new Vector2(0.16f, 0.13f), 15);
+            var btnAd = CreateButton("BtnVoluntaryAd", frameImg.transform, secondarySp, "激励/免广卡", new Vector2(0.17f, 0.05f), new Vector2(0.28f, 0.13f), 15);
+            var btnPass = CreateButton("BtnEternalPass", frameImg.transform, secondarySp, "永不过期卷", new Vector2(0.29f, 0.05f), new Vector2(0.40f, 0.13f), 15);
+            var btnSeason = CreateButton("BtnSeasonRetro", frameImg.transform, secondarySp, "赛季回溯", new Vector2(0.41f, 0.05f), new Vector2(0.51f, 0.13f), 15);
+            var btnCup = CreateButton("BtnWeekendCup", frameImg.transform, secondarySp, "周末杯/穿搭", new Vector2(0.52f, 0.05f), new Vector2(0.63f, 0.13f), 15);
+            var btnWorkshop = CreateButton("BtnWorkshop", frameImg.transform, secondarySp, "残局工坊", new Vector2(0.64f, 0.05f), new Vector2(0.74f, 0.13f), 15);
+            var btnClarity = CreateButton("BtnClarityMode", frameImg.transform, secondarySp, "纯净:关", new Vector2(0.75f, 0.05f), new Vector2(0.84f, 0.13f), 15);
+            var btnMute = CreateButton("BtnToggleMute", frameImg.transform, secondarySp, "声音", new Vector2(0.85f, 0.05f), new Vector2(0.94f, 0.13f), 15);
+            var muteIcon = CreateImage("MuteIcon", btnMute.transform, registry.GetSprite("ui/spring-sound-toggle-v1/sound-on.png"), new Vector2(0.06f, 0.16f), new Vector2(0.34f, 0.84f), false);
+            communityWired = btnSeason != null && btnCup != null && btnWorkshop != null;
 
             // 2) Live Battle Top HUD + Callout Toast + Responsive Touch Controls (D-Pad + Action Buttons)
             var hudGo = new GameObject("BattleHudPanel", typeof(RectTransform));
@@ -521,6 +590,9 @@ namespace Linghu.Editor
             app.btnShopFairBuy = btnShop;
             app.btnAdFreeOrReward = btnAd;
             app.btnPassClaim = btnPass;
+            app.btnSeasonRetro = btnSeason;
+            app.btnWeekendCup = btnCup;
+            app.btnWorkshop = btnWorkshop;
             app.btnToggleMute = btnMute;
             app.btnClarityMode = btnClarity;
             app.btnPlaceBubble = btnBubble;

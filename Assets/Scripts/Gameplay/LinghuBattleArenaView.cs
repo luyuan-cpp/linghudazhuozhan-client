@@ -215,8 +215,8 @@ namespace Linghu.Gameplay
                     FitSpriteToTile(fl, 1.02f);
                     fl.sortingOrder = -200;
 
-                    bool isWall = x == 0 || y == 0 || x == GridW - 1 || y == GridH - 1 || (x % 2 == 0 && y % 2 == 0);
-                    if (isWall)
+                    bool isBorderWall = x == 0 || y == 0 || x == GridW - 1 || y == GridH - 1;
+                    if (isBorderWall)
                     {
                         var wl = CreateRenderer($"Wall_{x}_{y}", _boardRoot);
                         wl.sprite = _wallSprite;
@@ -308,13 +308,21 @@ namespace Linghu.Gameplay
 
         private void ReconcileLocalPrediction(BattleSnapshotDto snap)
         {
+            bool hasAuthWalls = snap.mode == "workshop_puzzle" || (snap.walls != null && snap.walls.Length > 0);
             for (int y = 0; y < GridH; y++)
             {
                 for (int x = 0; x < GridW; x++)
                 {
-                    _predSolid[y, x] = x == 0 || y == 0 || x == GridW - 1 || y == GridH - 1 || (x % 2 == 0 && y % 2 == 0);
+                    bool border = x == 0 || y == 0 || x == GridW - 1 || y == GridH - 1;
+                    _predSolid[y, x] = border || (!hasAuthWalls && x % 2 == 0 && y % 2 == 0);
                     _predBubble[y, x] = false;
                 }
+            }
+            if (snap.walls != null)
+            {
+                foreach (var w in snap.walls)
+                    if (w.x >= 0 && w.x < GridW && w.y >= 0 && w.y < GridH)
+                        _predSolid[w.y, w.x] = true;
             }
             if (snap.crates != null)
             {
@@ -630,9 +638,59 @@ namespace Linghu.Gameplay
 
             if (arenaCamera != null)
             {
-                arenaCamera.backgroundColor = !string.IsNullOrEmpty(snap.team_resonance_skin)
-                    ? new Color(0.29f, 0.12f, 0.11f, 1f)
-                    : new Color(0.14f, 0.24f, 0.20f, 1f);
+                if (competitiveClarityMode)
+                    arenaCamera.backgroundColor = new Color(0.14f, 0.24f, 0.20f, 1f);
+                else if (snap.workshop_tile_theme == "workshop_tile_wealth_temple")
+                    arenaCamera.backgroundColor = new Color(0.28f, 0.20f, 0.11f, 1f);
+                else if (!string.IsNullOrEmpty(snap.team_resonance_skin))
+                    arenaCamera.backgroundColor = new Color(0.29f, 0.12f, 0.11f, 1f);
+                else
+                    arenaCamera.backgroundColor = new Color(0.14f, 0.24f, 0.20f, 1f);
+            }
+
+            // Authoritative inner walls (supports custom workshop_puzzle layouts; falls back to classic pillars)
+            if (snap.mode == "workshop_puzzle" || (snap.walls != null && snap.walls.Length > 0))
+            {
+                if (snap.walls != null)
+                {
+                    foreach (var w in snap.walls)
+                    {
+                        if (w.x <= 0 || w.y <= 0 || w.x >= GridW - 1 || w.y >= GridH - 1) continue;
+                        var sr = RentDynamic();
+                        sr.sprite = _wallSprite;
+                        sr.transform.position = GridToWorld(w.x + 0.5f, w.y + 0.5f);
+                        FitSpriteToTile(sr, 1.04f);
+                        sr.sortingOrder = SortOrderForY(w.y + 0.5f, 0);
+                    }
+                }
+            }
+            else
+            {
+                for (int y = 2; y < GridH - 1; y += 2)
+                {
+                    for (int x = 2; x < GridW - 1; x += 2)
+                    {
+                        var sr = RentDynamic();
+                        sr.sprite = _wallSprite;
+                        sr.transform.position = GridToWorld(x + 0.5f, y + 0.5f);
+                        FitSpriteToTile(sr, 1.04f);
+                        sr.sortingOrder = SortOrderForY(y + 0.5f, 0);
+                    }
+                }
+            }
+
+            if (snap.buns != null && _bunSprite != null)
+            {
+                float bob = Mathf.Sin(_animTime * 4f) * 0.05f;
+                foreach (var bun in snap.buns)
+                {
+                    if (!string.IsNullOrEmpty(bun.holder_id)) continue;
+                    var sr = RentDynamic();
+                    sr.sprite = _bunSprite;
+                    sr.transform.position = GridToWorld(bun.grid_x + 0.5f, bun.grid_y + 0.5f) + new Vector3(0f, bob, 0f);
+                    FitSpriteToTile(sr, 0.85f);
+                    sr.sortingOrder = SortOrderForY(bun.grid_y + 0.5f, 3);
+                }
             }
 
             if (snap.triggers != null)
@@ -796,7 +854,44 @@ namespace Linghu.Gameplay
                     }
                     sr.sortingOrder = SortOrderForY(pp.y, 8);
                     if (p.state == "dead") sr.color = new Color(1f, 1f, 1f, 0.45f);
+                    else if (!competitiveClarityMode && p.dye_id == "dye_vermilion_gold") sr.color = new Color(1f, 0.92f, 0.78f, 1f);
+                    else if (!competitiveClarityMode && p.dye_id == "dye_celadon_frost") sr.color = new Color(0.84f, 0.96f, 1f, 1f);
                     else if (p.is_bot) sr.color = new Color(0.95f, 0.92f, 1f, 1f);
+
+                    // 0-P2W pure visual cosmetics (mount glow on speed pickup + trailing companion), hidden in clarity mode
+                    if (!competitiveClarityMode && p.state == "alive")
+                    {
+                        if (p.mount_visual_active && !string.IsNullOrEmpty(p.mount_skin_id))
+                        {
+                            var mountSp = artRegistry?.GetSprite(p.mount_skin_id == "mount_jade_spring_basin"
+                                ? "ui/spring-mode-badges-v1/push.png"
+                                : "ui/spring-mode-badges-v1/soccer.png");
+                            if (mountSp != null)
+                            {
+                                var msr = RentDynamic();
+                                msr.sprite = mountSp;
+                                msr.transform.position = GridToWorld(pp.x, pp.y + 0.34f);
+                                FitSpriteToTile(msr, 0.75f);
+                                msr.color = new Color(1f, 0.95f, 0.75f, 0.85f);
+                                msr.sortingOrder = SortOrderForY(pp.y, 6);
+                            }
+                        }
+                        if (!string.IsNullOrEmpty(p.companion_id))
+                        {
+                            var compSp = artRegistry?.GetSprite(p.companion_id == "companion_cloud_alpaca"
+                                ? "ui/spring-mode-badges-v1/bun.png"
+                                : "ui/spring-mode-badges-v1/adventure.png");
+                            if (compSp != null)
+                            {
+                                var csr = RentDynamic();
+                                csr.sprite = compSp;
+                                float bob = Mathf.Sin(_animTime * 5f + pp.x) * 0.06f;
+                                csr.transform.position = GridToWorld(pp.x - 0.48f, pp.y + 0.12f) + new Vector3(0f, bob, 0f);
+                                FitSpriteToTile(csr, p.companion_stage >= 2 ? 0.56f : 0.44f);
+                                csr.sortingOrder = SortOrderForY(pp.y, 7);
+                            }
+                        }
+                    }
 
                     // Colour-blind-safe pulsing trapped cue above trapped heroes so teammates spot rescues instantly
                     if (p.state == "trapped" && _trappedBadgeSprite != null)

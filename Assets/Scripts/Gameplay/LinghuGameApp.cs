@@ -56,6 +56,9 @@ namespace Linghu.Gameplay
         public Button btnShopFairBuy;
         public Button btnAdFreeOrReward;
         public Button btnPassClaim;
+        public Button btnSeasonRetro;
+        public Button btnWeekendCup;
+        public Button btnWorkshop;
         public Button btnToggleMute;
         public Button btnClarityMode;
         public Button btnPlaceBubble;
@@ -172,6 +175,9 @@ namespace Linghu.Gameplay
             if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickBuyCosmeticBubble(); });
             if (btnAdFreeOrReward != null) btnAdFreeOrReward.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickVoluntaryAdReward(); });
             if (btnPassClaim != null) btnPassClaim.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickClaimPass(); });
+            if (btnSeasonRetro != null) btnSeasonRetro.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSeasonState(); });
+            if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickWeekendCupAndShowcase(); });
+            if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickWorkshopPlay(); });
             if (btnToggleMute != null) btnToggleMute.onClick.AddListener(() => { audioController?.ToggleMute(); UpdateMuteIcon(); SetStatus(audioController != null && audioController.IsMuted ? "已静音" : "声音已开启"); });
             if (btnClarityMode != null) btnClarityMode.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickToggleClarity(); });
             if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(TriggerPlaceBubble);
@@ -636,6 +642,70 @@ namespace Linghu.Gameplay
             }));
         }
 
+        public void OnClickSeasonState()
+        {
+            StartCoroutine(networkClient.GetJson<SeasonStateRespDto>("/api/v1/season/state", (ok, resp, err) =>
+            {
+                if (!ok || !resp.ok) { SetStatus("赛季查询提示（需联机服运行）：" + err); return; }
+                if (!LinghuFairPlayGuard.ValidateSeasonCycle(resp.active_season, out string reason)) { SetStatus(reason); return; }
+                int badges = resp.unlocked_badges != null ? resp.unlocked_badges.Length : 0;
+                SetStatus($"第{resp.active_season.season_term}期【{resp.active_season.name}】积分:{resp.season_points}/{resp.active_season.max_points} | 永久徽章:{badges}枚 | 溢出积分自动回溯往期徽章");
+            }));
+        }
+
+        public void OnClickWeekendCupAndShowcase()
+        {
+            StartCoroutine(networkClient.GetJson<CupStateRespDto>("/api/v1/cup/state", (ok, resp, err) =>
+            {
+                if (!ok || !resp.ok) { SetStatus("周末杯提示（需联机服运行）：" + err); return; }
+                if (!LinghuFairPlayGuard.ValidateCupPrediction(0, !resp.zero_gambling, out string reason)) { SetStatus(reason); return; }
+                string champHint = (resp.champions != null && resp.champions.Length > 0)
+                    ? $" | 冠军橱窗：{resp.champions[0].nickname}（可1h试穿或85折抄穿搭）"
+                    : "";
+                if (!string.IsNullOrEmpty(networkClient?.AuthToken) && resp.matches != null && resp.matches.Length > 0)
+                {
+                    var m = resp.matches[0];
+                    StartCoroutine(networkClient.PostJson<CupPredictReqDto, CupPredictRespDto>("/api/v1/cup/predict",
+                        new CupPredictReqDto { match_id = m.match_id, picked_team = m.team_a }, (pok, presp, _) =>
+                        {
+                            if (pok && presp.ok && LinghuFairPlayGuard.ValidateCupPrediction(presp.stake_cost, presp.gambling, out string _))
+                                SetStatus($"周末杯零押注助威成功：【{presp.picked_team}】（押注:0/非对赌）{champHint}");
+                            else
+                                SetStatus($"周末杯赛程就绪（0押注非对赌）{champHint}");
+                        }));
+                    return;
+                }
+                SetStatus($"周末杯赛程就绪（0押注非对赌，登录后可免费助威）{champHint}");
+            }));
+        }
+
+        public void OnClickWorkshopPlay()
+        {
+            if (string.IsNullOrEmpty(networkClient?.AuthToken))
+            {
+                SetStatus("残局工坊需先点击「登录灵葫堂」联机挑战（或点「离线演武」直接单机开打）");
+                return;
+            }
+            StartCoroutine(networkClient.GetJson<WorkshopListRespDto>("/api/v1/workshop/list", (ok, resp, err) =>
+            {
+                if (!ok || !resp.ok || resp.puzzles == null || resp.puzzles.Length == 0)
+                {
+                    SetStatus("残局工坊暂无已自证发布关卡：" + err);
+                    return;
+                }
+                var top = resp.puzzles[0];
+                StartCoroutine(networkClient.PostJson<WorkshopPlayReqDto, WorkshopPlayRespDto>("/api/v1/workshop/play",
+                    new WorkshopPlayReqDto { puzzle_id = top.puzzle_id, is_author_verify = false }, (pok, presp, perr) =>
+                    {
+                        if (!pok || !presp.ok) { SetStatus("残局开局失败：" + perr); return; }
+                        _activeRoomId = presp.room_id;
+                        EnterBattleUi();
+                        SetStatus($"残局工坊【{top.title}】开战！（限泡:{top.bubble_limit}，零数值解谜）");
+                        networkClient.ConnectBattle(presp.battle_ws_url, presp.room_id, presp.ticket);
+                    }));
+            }));
+        }
+
         private void HandleBattleSnapshot(BattleSnapshotDto snap)
         {
             if (arenaView != null) arenaView.RenderSnapshot(snap);
@@ -651,9 +721,12 @@ namespace Linghu.Gameplay
             string bossAlert = snap.boss.telegraph_sec > 0.05f ? " [蓄力预警!]" : (snap.boss.enraged ? " [狂暴]" : "");
             string bossLine = snap.boss.active ? $" | 首领:{snap.boss.name} HP {snap.boss.hp}/{snap.boss.max_hp}({snap.boss.phase}){bossAlert}" : "";
             string diffTag = string.IsNullOrEmpty(snap.bot_difficulty) ? "" : $" AI:{snap.bot_difficulty}";
+            string extraTag = string.IsNullOrEmpty(snap.secondary_affix) ? "" : $"+{snap.secondary_affix}";
+            string duelTag = snap.golden_duel_active ? " [朱金战帖]" : "";
+            string puzzleTag = snap.mode == "workshop_puzzle" ? $" 剩余泡泡:{snap.bubbles_remaining}" : "";
             if (battleHudText != null)
             {
-                battleHudText.text = $"模式:{snap.mode} 词缀:{snap.affix}{diffTag} 剩余:{snap.remaining_sec:F1}s | 角色:{pCount} 泡泡:{bCount} 机关:{tCount} 波次:{snap.wave}{bossLine} | WASD走位 Space放泡 E铜针 F踢泡 G推箱";
+                battleHudText.text = $"模式:{snap.mode} 词缀:{snap.affix}{extraTag}{duelTag}{diffTag}{puzzleTag} 剩余:{snap.remaining_sec:F1}s | 角色:{pCount} 泡泡:{bCount} 机关:{tCount} 波次:{snap.wave}{bossLine} | WASD走位 Space放泡 E铜针 F踢泡 G推箱";
             }
             if (snap.phase == "finished" && settlementPanel != null && !settlementPanel.activeSelf)
             {

@@ -125,6 +125,18 @@ namespace Linghu.Network
     }
 
     [Serializable]
+    public struct SeasonDefDto
+    {
+        public string season_id;
+        public int cycle_order;
+        public string name;
+        public string theme_affix;
+        public string badge_id;
+        public string badge_name;
+        public int max_points;
+    }
+
+    [Serializable]
     public struct CatalogDto
     {
         public FairplayRedlinesDto redlines;
@@ -135,6 +147,7 @@ namespace Linghu.Network
         public BundleDefDto[] bundles;
         public ChoiceBoxDefDto[] choice_boxes;
         public ExpeditionChapterDefDto[] expedition_chapters;
+        public SeasonDefDto[] seasons;
         public TravelPassDto[] travel_pass;
     }
 
@@ -205,6 +218,11 @@ namespace Linghu.Network
         public int firework_gift_coins;
         public string weekly_ad_week_key;
         public int weekly_ad_claims;
+        public int season_term;
+        public int season_points;
+        public string[] unlocked_badges;
+        public string retro_target_season_id;
+        public int retro_points;
         public int reservoir_coins;
         public int matches_played;
         public int matches_won;
@@ -627,6 +645,206 @@ namespace Linghu.Network
     }
 
     [Serializable]
+    public struct GridCoordDto
+    {
+        public int x;
+        public int y;
+    }
+
+    [Serializable]
+    public struct ActiveSeasonInfoDto
+    {
+        public int season_term;
+        public int cycle_index;
+        public string season_id;
+        public string name;
+        public string theme_affix;
+        public string badge_id;
+        public string badge_name;
+        public int max_points;
+        public long ends_at_unix;
+        public bool never_expires;
+    }
+
+    [Serializable]
+    public struct SeasonStateRespDto
+    {
+        public bool ok;
+        public ActiveSeasonInfoDto active_season;
+        public SeasonDefDto[] seasons;
+        public int season_points;
+        public string retro_target_season_id;
+        public int retro_points;
+        public string[] unlocked_badges;
+    }
+
+    [Serializable]
+    public struct SeasonRetroReqDto
+    {
+        public string season_id;
+    }
+
+    [Serializable]
+    public struct SeasonRetroRespDto
+    {
+        public bool ok;
+        public string retro_target_season_id;
+        public string badge_name;
+        public UserProfileDto profile;
+    }
+
+    [Serializable]
+    public struct CupMatchDto
+    {
+        public string match_id;
+        public string round_name;
+        public string team_a;
+        public string team_b;
+        public string status;
+        public string winner;
+    }
+
+    [Serializable]
+    public struct CupPredictionDto
+    {
+        public string match_id;
+        public string user_id;
+        public string picked_team;
+        public bool hit;
+    }
+
+    [Serializable]
+    public struct ChampionShowcaseDto
+    {
+        public string user_id;
+        public string nickname;
+        public string hero_id;
+        public string outfit_code;
+        public int matches_won;
+        public string tagline;
+    }
+
+    [Serializable]
+    public struct CupStateRespDto
+    {
+        public bool ok;
+        public bool zero_gambling;
+        public CupMatchDto[] matches;
+        public CupPredictionDto[] my_predictions;
+        public ChampionShowcaseDto[] champions;
+    }
+
+    [Serializable]
+    public struct CupPredictReqDto
+    {
+        public string match_id;
+        public string picked_team;
+    }
+
+    [Serializable]
+    public struct CupPredictRespDto
+    {
+        public bool ok;
+        public string match_id;
+        public string picked_team;
+        public int stake_cost;
+        public bool gambling;
+    }
+
+    [Serializable]
+    public struct ShowcaseRegisterReqDto
+    {
+        public string tagline;
+    }
+
+    [Serializable]
+    public struct ShowcaseRegisterRespDto
+    {
+        public bool ok;
+        public ChampionShowcaseDto entry;
+        public ChampionShowcaseDto[] champions;
+    }
+
+    [Serializable]
+    public struct WorkshopPuzzleDto
+    {
+        public string puzzle_id;
+        public string author_user_id;
+        public string author_name;
+        public string title;
+        public string hint;
+        public string tile_theme;
+        public string status;
+        public int spec_revision;
+        public int bubble_limit;
+        public GridCoordDto[] crates;
+        public GridCoordDto[] walls;
+        public int plays;
+        public int clears;
+        public int likes;
+        public string[] cleared_by;
+        public string[] liked_by;
+    }
+
+    [Serializable]
+    public struct WorkshopListRespDto
+    {
+        public bool ok;
+        public WorkshopPuzzleDto[] puzzles;
+    }
+
+    [Serializable]
+    public struct WorkshopSaveReqDto
+    {
+        public string puzzle_id;
+        public string title;
+        public string hint;
+        public string tile_theme;
+        public int bubble_limit;
+        public GridCoordDto[] crates;
+        public GridCoordDto[] walls;
+    }
+
+    [Serializable]
+    public struct WorkshopSaveRespDto
+    {
+        public bool ok;
+        public WorkshopPuzzleDto puzzle;
+    }
+
+    [Serializable]
+    public struct WorkshopPlayReqDto
+    {
+        public string puzzle_id;
+        public bool is_author_verify;
+    }
+
+    [Serializable]
+    public struct WorkshopPlayRespDto
+    {
+        public bool ok;
+        public string room_id;
+        public string puzzle_id;
+        public bool is_author_verify;
+        public string battle_ws_url;
+        public string ticket;
+    }
+
+    [Serializable]
+    public struct WorkshopLikeReqDto
+    {
+        public string puzzle_id;
+    }
+
+    [Serializable]
+    public struct WorkshopLikeRespDto
+    {
+        public bool ok;
+        public string puzzle_id;
+        public int likes;
+    }
+
+    [Serializable]
     public struct BattleSnapshotDto
     {
         public string type;
@@ -642,6 +860,9 @@ namespace Linghu.Network
         public string public_duel_title;
         public string bot_difficulty;
         public int fireworks_cast;
+        public string puzzle_id;
+        public string workshop_tile_theme;
+        public int bubbles_remaining;
         public int grid_width;
         public int grid_height;
         public string phase;
@@ -654,6 +875,7 @@ namespace Linghu.Network
         public BattleBubbleDto[] bubbles;
         public BattleFlameDto[] flames;
         public BattlePickupDto[] pickups;
+        public GridCoordDto[] walls;
         public BattleCrateDto[] crates;
         public BattleTriggerDto[] triggers;
         public BattleBunDto[] buns;

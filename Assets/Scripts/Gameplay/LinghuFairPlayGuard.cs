@@ -106,5 +106,27 @@ namespace Linghu.Gameplay
             reason = "";
             return true;
         }
+
+        public static bool ValidateCupPrediction(int stakeCost, bool gambling, out string reason)
+        {
+            if (stakeCost != 0 || gambling)
+            {
+                reason = "周末杯竞猜严禁下注或对赌，必须零押注纯娱乐。";
+                return false;
+            }
+            reason = "";
+            return true;
+        }
+
+        public static bool ValidateSeasonCycle(ActiveSeasonInfoDto season, out string reason)
+        {
+            if (!season.never_expires || season.max_points <= 0)
+            {
+                reason = "轮换赛季徽章必须永不绝版可回溯，且积分目标有效。";
+                return false;
+            }
+            reason = "";
+            return true;
+        }
     }
 }
