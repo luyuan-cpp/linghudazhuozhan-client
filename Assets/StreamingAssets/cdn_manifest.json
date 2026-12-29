@@ -8,7 +8,7 @@
       "zip_file": "core-boot.zip",
       "bytes": 2851080,
       "file_count": 42,
-      "sha256": "5285409f57f76bdb121979b8f59233b0ac7c1b3f12da1dc37922c3e02de582d1",
+      "sha256": "2fffd73831fad312f880ca7f0149d6f580faef085ebeed1eea3c8fada3042210",
       "is_boot_package": true
     },
     {
@@ -16,7 +16,7 @@
       "zip_file": "remote-audio.zip",
       "bytes": 3920581,
       "file_count": 22,
-      "sha256": "0cd58ae7f612aa07c031e95d8eaf6d3e61368f6f90bc5a84e91e9df6a5fed8f6",
+      "sha256": "0952b8b3c568ce3ca354b3badfe4bea29ac208b4e4f737da26767423f532db3f",
       "is_boot_package": false
     },
     {
@@ -24,7 +24,7 @@
       "zip_file": "remote-creatures-boss.zip",
       "bytes": 6302890,
       "file_count": 80,
-      "sha256": "9b6c6e396227068aa120e86d8138ec52e86fca5573654bfddcde271545f52dff",
+      "sha256": "320a8a3226bc511609dc4b752c0e43547bb1eddc9d1d27ef2c5b3759a3c368ca",
       "is_boot_package": false
     },
     {
@@ -32,7 +32,7 @@
       "zip_file": "remote-heroes-motion.zip",
       "bytes": 22133612,
       "file_count": 343,
-      "sha256": "45e01c3135c1c691f79162f9ad816377731382a6339557e0ec3494f7c4c326ff",
+      "sha256": "d1b4febef225ccf619d4930a8afd3684ee0503e194213747e5b2a7dacbc7a2b7",
       "is_boot_package": false
     },
     {
@@ -40,15 +40,15 @@
       "zip_file": "remote-maps-effects.zip",
       "bytes": 9510651,
       "file_count": 214,
-      "sha256": "c56780c23d189b3ecb2815cb86544fd60634e2f9f02791e4e7b3237aa632ec7e",
+      "sha256": "ddc6745c1fe33f88e6988635b5b5b050b8d68753c545bfed3459ae23fc0f44f9",
       "is_boot_package": false
     },
     {
       "name": "remote-ui-spring",
       "zip_file": "remote-ui-spring.zip",
-      "bytes": 40551491,
-      "file_count": 148,
-      "sha256": "2da8091b836af60b31161dc83788b85c1fca730c8acf847297e4d075a396bc28",
+      "bytes": 49622745,
+      "file_count": 181,
+      "sha256": "b99f4a1617aff20641b1af991f1f6dd271e409bf35df965ad92fe6b19c8bd23a",
       "is_boot_package": false
     }
   ]
