@@ -6,6 +6,8 @@ using Linghu.Gameplay;
 using Linghu.Input;
 using Linghu.Network;
 using Linghu.Platform;
+using Linghu.UI;
+using TMPro;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
@@ -13,6 +15,7 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
+using UnityEngine.TextCore.LowLevel;
 using UnityEngine.UI;
 
 namespace Linghu.Editor
@@ -23,6 +26,12 @@ namespace Linghu.Editor
         private const string MainScenePath = "Assets/Scenes/LinghuMain.unity";
         private const string PipelineAssetPath = "Assets/Settings/LinghuURP.asset";
         private const string RendererAssetPath = "Assets/Settings/LinghuURPRenderer.asset";
+        private const string WenKaiFontAssetPath = "Assets/Resources/Fonts/LXGWWenKaiLite-Medium.ttf";
+        private const string WenKaiSdfAssetPath = "Assets/Resources/Fonts/LXGWWenKaiLite SDF.asset";
+        private const string TmpSettingsAssetPath = "Assets/Resources/TMP Settings.asset";
+        private const string TmpLeadingCharsPath = "Assets/Resources/Fonts/LineBreaking Leading Characters.txt";
+        private const string TmpFollowingCharsPath = "Assets/Resources/Fonts/LineBreaking Following Characters.txt";
+        private const string TmpStyleSheetAssetPath = "Assets/Resources/Fonts/TMP Default Style Sheet.asset";
         private const string ReportRelPath = "IntegrationReports/unity_batch_verification.json";
 
         [Serializable]
@@ -56,6 +65,14 @@ namespace Linghu.Editor
             public bool event_system_present;
             public long cdn_boot_bytes;
             public bool cdn_boot_under_4mib;
+            public int commercial_1to1_layouts_verified;
+            public bool commercial_1to1_static_diff_zero;
+            public bool commercial_1to1_scale_exact;
+            public bool wenkai_font_verified;
+            public int wenkai_sdf_text_count;
+            public int legacy_ui_text_count;
+            public int legacy_runtime_font_count;
+            public bool crisp_2d_shader_verified;
             public string error;
         }
 
@@ -173,6 +190,8 @@ namespace Linghu.Editor
             {
                 EnsureFolders();
                 report.urp_pipeline_assigned = EnsureUniversalRenderPipeline();
+                EnsureWenKaiTmpFontAsset();
+                report.crisp_2d_shader_verified = Shader.Find("Linghu/Crisp2DSprite") != null;
                 LinghuSpriteAtlasPrebuildGenerator.EnsureProjectAtlases(out bool packerOk, out int atlasCount);
                 report.sprite_packer_v2_enabled = packerOk;
                 report.sprite_atlases_verified = atlasCount;
@@ -202,14 +221,29 @@ namespace Linghu.Editor
                 {
                     string path = AssetDatabase.GUIDToAssetPath(guid).Replace("\\", "/");
                     string rel = path.Substring("Assets/Art/".Length);
-                    var sp = AssetDatabase.LoadAssetAtPath<Sprite>(path);
-                    if (sp == null && AssetImporter.GetAtPath(path) is TextureImporter ti)
+                    bool needHighRes = rel.StartsWith("ui/commercial-1to1/", StringComparison.OrdinalIgnoreCase)
+                        || rel.StartsWith("ui/spring-festival-v1/arena/", StringComparison.OrdinalIgnoreCase)
+                        || rel.StartsWith("ui/spring-festival-v1/courtyard/", StringComparison.OrdinalIgnoreCase);
+                    if (AssetImporter.GetAtPath(path) is TextureImporter ti)
                     {
-                        ti.textureType = TextureImporterType.Sprite;
-                        ti.spriteImportMode = SpriteImportMode.Single;
-                        ti.SaveAndReimport();
-                        sp = AssetDatabase.LoadAssetAtPath<Sprite>(path);
+                        bool dirty = ti.textureType != TextureImporterType.Sprite;
+                        if (needHighRes && (ti.maxTextureSize < 2048 || ti.npotScale != TextureImporterNPOTScale.None || ti.textureCompression != TextureImporterCompression.Uncompressed))
+                            dirty = true;
+                        if (dirty)
+                        {
+                            ti.textureType = TextureImporterType.Sprite;
+                            ti.spriteImportMode = SpriteImportMode.Single;
+                            ti.mipmapEnabled = false;
+                            if (needHighRes)
+                            {
+                                ti.maxTextureSize = 2048;
+                                ti.npotScale = TextureImporterNPOTScale.None;
+                                ti.textureCompression = TextureImporterCompression.Uncompressed;
+                            }
+                            ti.SaveAndReimport();
+                        }
                     }
+                    var sp = AssetDatabase.LoadAssetAtPath<Sprite>(path);
                     if (sp != null) spriteEntries.Add(new NamedSpriteEntry { key = rel, sprite = sp });
                 }
 
@@ -303,11 +337,30 @@ namespace Linghu.Editor
                 if (registry.GetSprite("effects/bubbles/skins/1189/00.png") != null) report.bubble_skins_verified++;
                 if (registry.GetSprite("effects/bubbles/skins/1445/00.png") != null) report.bubble_skins_verified++;
 
-                BuildMainScene(registry, out bool hasEventSystem, out bool touchWired, out bool hudBadgesWired, out bool communityWired);
+                BuildMainScene(
+                    registry,
+                    out bool hasEventSystem,
+                    out bool touchWired,
+                    out bool hudBadgesWired,
+                    out bool communityWired,
+                    out int layoutsVerified,
+                    out bool staticDiffZero,
+                    out bool scaleExact,
+                    out bool wenkaiOk,
+                    out int wenkaiSdfCount,
+                    out int legacyUiTextCount,
+                    out int legacyFontCount);
                 report.event_system_present = hasEventSystem;
                 report.touch_controls_wired = touchWired;
                 report.clarity_and_hud_badges_wired = hudBadgesWired;
                 report.community_controls_wired = communityWired;
+                report.commercial_1to1_layouts_verified = layoutsVerified;
+                report.commercial_1to1_static_diff_zero = staticDiffZero;
+                report.commercial_1to1_scale_exact = scaleExact;
+                report.wenkai_font_verified = wenkaiOk;
+                report.wenkai_sdf_text_count = wenkaiSdfCount;
+                report.legacy_ui_text_count = legacyUiTextCount;
+                report.legacy_runtime_font_count = legacyFontCount;
 
                 foreach (var a in PlatformServiceFactory.CreateAllForVerification())
                 {
@@ -398,7 +451,15 @@ namespace Linghu.Editor
                     && report.fairplay_season_cycle_verified
                     && report.json_roundtrip_ok
                     && report.event_system_present
-                    && report.cdn_boot_under_4mib;
+                    && report.cdn_boot_under_4mib
+                    && report.commercial_1to1_layouts_verified == 4
+                    && report.commercial_1to1_static_diff_zero
+                    && report.commercial_1to1_scale_exact
+                    && report.wenkai_font_verified
+                    && report.wenkai_sdf_text_count > 0
+                    && report.legacy_ui_text_count == 0
+                    && report.legacy_runtime_font_count == 0
+                    && report.crisp_2d_shader_verified;
             }
             catch (Exception ex)
             {
@@ -415,19 +476,145 @@ namespace Linghu.Editor
         private static void EnsureFolders()
         {
             if (!AssetDatabase.IsValidFolder("Assets/Resources")) AssetDatabase.CreateFolder("Assets", "Resources");
+            if (!AssetDatabase.IsValidFolder("Assets/Resources/Fonts")) AssetDatabase.CreateFolder("Assets/Resources", "Fonts");
             if (!AssetDatabase.IsValidFolder("Assets/Scenes")) AssetDatabase.CreateFolder("Assets", "Scenes");
         }
 
-        private static void BuildMainScene(LinghuArtRegistry registry, out bool hasEventSystem, out bool touchWired, out bool hudBadgesWired, out bool communityWired)
+        private static TMP_FontAsset EnsureWenKaiTmpFontAsset()
+        {
+            var sdf = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(WenKaiSdfAssetPath);
+            if (sdf == null || sdf.atlasTexture == null || sdf.material == null)
+            {
+                var srcFont = AssetDatabase.LoadAssetAtPath<Font>(WenKaiFontAssetPath);
+                if (srcFont == null)
+                    throw new FileNotFoundException($"Missing commercial CJK font: {WenKaiFontAssetPath}");
+
+                if (File.Exists(WenKaiSdfAssetPath)) AssetDatabase.DeleteAsset(WenKaiSdfAssetPath);
+                sdf = TMP_FontAsset.CreateFontAsset(
+                    srcFont, 60, 6, GlyphRenderMode.SDFAA, 1024, 1024, AtlasPopulationMode.Dynamic, true);
+                sdf.name = "LXGWWenKaiLite SDF";
+                sdf.isMultiAtlasTexturesEnabled = true;
+
+                AssetDatabase.CreateAsset(sdf, WenKaiSdfAssetPath);
+                if (sdf.atlasTexture != null)
+                {
+                    sdf.atlasTexture.name = "LXGWWenKaiLite SDF Atlas";
+                    AssetDatabase.AddObjectToAsset(sdf.atlasTexture, sdf);
+                }
+                if (sdf.material != null)
+                {
+                    sdf.material.name = "LXGWWenKaiLite SDF Material";
+                    AssetDatabase.AddObjectToAsset(sdf.material, sdf);
+                }
+            }
+
+            // Ensure all calibrated Xuanming WenKai role materials exist as persistent sub-assets
+            var existingSubs = AssetDatabase.LoadAllAssetsAtPath(WenKaiSdfAssetPath);
+            foreach (LinghuUiTextRole role in Enum.GetValues(typeof(LinghuUiTextRole)))
+            {
+                string targetName = LinghuUiTypography.RoleMaterialName(role);
+                Material found = null;
+                foreach (var obj in existingSubs)
+                {
+                    if (obj is Material m && m.name == targetName) { found = m; break; }
+                }
+                if (found == null)
+                {
+                    found = new Material(sdf.material) { name = targetName };
+                    AssetDatabase.AddObjectToAsset(found, sdf);
+                }
+                LinghuUiTypography.ConfigureRoleMaterial(found, role);
+                EditorUtility.SetDirty(found);
+            }
+            EditorUtility.SetDirty(sdf);
+
+            // Ensure standard CJK linebreaking TextAssets & StyleSheet exist so TMP_Settings never throws UnassignedReferenceException
+            if (!File.Exists(TmpLeadingCharsPath))
+                File.WriteAllText(TmpLeadingCharsPath, "$([{£¥·‘“〈《「『【〔〖〝﹙﹛﹝＄（［｛￡￥");
+            if (!File.Exists(TmpFollowingCharsPath))
+                File.WriteAllText(TmpFollowingCharsPath, "!%),.:;>?]}¢¨°·ˇˉ―‖’”…‰′″›℃∶、。〃〉》」』】〕〗〞︶︺︾﹀﹄﹚﹜﹞！＂％＇），．：；？］｀｜｝～￠");
+            AssetDatabase.ImportAsset(TmpLeadingCharsPath, ImportAssetOptions.ForceSynchronousImport);
+            AssetDatabase.ImportAsset(TmpFollowingCharsPath, ImportAssetOptions.ForceSynchronousImport);
+            var leadingAsset = AssetDatabase.LoadAssetAtPath<TextAsset>(TmpLeadingCharsPath);
+            var followingAsset = AssetDatabase.LoadAssetAtPath<TextAsset>(TmpFollowingCharsPath);
+
+            var styleSheet = AssetDatabase.LoadAssetAtPath<TMP_StyleSheet>(TmpStyleSheetAssetPath);
+            if (styleSheet == null)
+            {
+                styleSheet = ScriptableObject.CreateInstance<TMP_StyleSheet>();
+                AssetDatabase.CreateAsset(styleSheet, TmpStyleSheetAssetPath);
+            }
+
+            // Ensure minimal TMP Settings.asset defaults to LXGWWenKaiLite SDF + CJK linebreaking tables
+            var tmpSettings = AssetDatabase.LoadAssetAtPath<TMP_Settings>(TmpSettingsAssetPath);
+            if (tmpSettings == null)
+            {
+                tmpSettings = ScriptableObject.CreateInstance<TMP_Settings>();
+                AssetDatabase.CreateAsset(tmpSettings, TmpSettingsAssetPath);
+            }
+            var so = new SerializedObject(tmpSettings);
+            bool dirtySettings = false;
+            void SetObjProp(string propName, UnityEngine.Object val)
+            {
+                var p = so.FindProperty(propName);
+                if (p != null && p.objectReferenceValue != val)
+                {
+                    p.objectReferenceValue = val;
+                    dirtySettings = true;
+                }
+            }
+            SetObjProp("m_defaultFontAsset", sdf);
+            SetObjProp("m_defaultStyleSheet", styleSheet);
+            SetObjProp("m_leadingCharacters", leadingAsset);
+            SetObjProp("m_followingCharacters", followingAsset);
+            if (dirtySettings)
+            {
+                so.ApplyModifiedPropertiesWithoutUndo();
+                EditorUtility.SetDirty(tmpSettings);
+            }
+            AssetDatabase.SaveAssets();
+            return sdf;
+        }
+
+        private static void BuildMainScene(
+            LinghuArtRegistry registry,
+            out bool hasEventSystem,
+            out bool touchWired,
+            out bool hudBadgesWired,
+            out bool communityWired,
+            out int layoutsVerified,
+            out bool staticDiffZero,
+            out bool scaleExact,
+            out bool wenkaiOk,
+            out int wenkaiSdfCount,
+            out int legacyUiTextCount,
+            out int legacyFontCount)
         {
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
             if (Camera.main != null)
             {
                 Camera.main.orthographic = true;
-                Camera.main.orthographicSize = 7.4f;
-                Camera.main.transform.position = new Vector3(7.5f, 6.5f, -10f);
+                Camera.main.orthographicSize = 8.98f;
+                Camera.main.transform.position = new Vector3(7.5f, 7.55f, -10f);
                 Camera.main.clearFlags = CameraClearFlags.SolidColor;
                 Camera.main.backgroundColor = new Color(0.14f, 0.24f, 0.20f, 1f);
+            }
+
+            // Load and strictly verify all 4 Xuanming 1:1 commercial layout.json manifests
+            string commercialRoot = Path.Combine(Application.dataPath, "Art", "ui", "commercial-1to1");
+            var lobbyLayout = LinghuUiLayout1to1.ParseLayoutFile(Path.Combine(commercialRoot, "lobby", "layout.json"));
+            var hudLayout = LinghuUiLayout1to1.ParseLayoutFile(Path.Combine(commercialRoot, "battle_hud", "layout.json"));
+            var settleLayout = LinghuUiLayout1to1.ParseLayoutFile(Path.Combine(commercialRoot, "settlement", "layout.json"));
+            var featureLayout = LinghuUiLayout1to1.ParseLayoutFile(Path.Combine(commercialRoot, "feature_modal", "layout.json"));
+
+            layoutsVerified = 0;
+            staticDiffZero = true;
+            foreach (var lay in new[] { lobbyLayout, hudLayout, settleLayout, featureLayout })
+            {
+                if (lay.masterWidth > 0 && lay.masterHeight > 0 && lay.rects.Count > 0) layoutsVerified++;
+                if (lay.staticDiffs.Count == 0) staticDiffZero = false;
+                foreach (var kv in lay.staticDiffs)
+                    if (kv.Value != 0) staticDiffZero = false;
             }
 
             var esGo = new GameObject("EventSystem");
@@ -435,118 +622,294 @@ namespace Linghu.Editor
             esGo.AddComponent<StandaloneInputModule>();
             hasEventSystem = esGo.GetComponent<EventSystem>() != null;
 
+            // Dedicated 1920x1080 height-locked ScaleWithScreenSize Canvas (Xuanming R3: exact scale = 1.000)
             var canvasGo = new GameObject("LinghuCanvas");
             var canvas = canvasGo.AddComponent<Canvas>();
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1280, 720);
+            scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
-            scaler.matchWidthOrHeight = 0.5f;
+            scaler.matchWidthOrHeight = 1f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
             var safeGo = new GameObject("SafeAreaRoot", typeof(RectTransform));
             safeGo.transform.SetParent(canvasGo.transform, false);
-            var safeRt = safeGo.GetComponent<RectTransform>();
-            safeRt.anchorMin = Vector2.zero;
-            safeRt.anchorMax = Vector2.one;
-            safeRt.offsetMin = Vector2.zero;
-            safeRt.offsetMax = Vector2.zero;
+            Stretch(safeGo.GetComponent<RectTransform>());
             var safeFitter = safeGo.AddComponent<LinghuSafeAreaFitter>();
 
-            // 1) Lobby Panel
+            // =========================================================================
+            // 1) LOBBY PANEL — 1:1 Same-Source Commercial Assembly (1920x1080 scale=1.000)
+            // =========================================================================
             var lobbyGo = new GameObject("LobbyPanel", typeof(RectTransform));
             lobbyGo.transform.SetParent(safeGo.transform, false);
             Stretch(lobbyGo.GetComponent<RectTransform>());
 
-            var bgImg = CreateImage("Background", lobbyGo.transform, registry.GetSprite("ui/spring-festival-v6/login_bg_spring.png"), Vector2.zero, Vector2.one, false);
-            var frameImg = CreateImage("WindowFrame", lobbyGo.transform, registry.GetSprite("ui/spring-festival-v6/window_frame_spring.png"), new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f), true);
-            var logoImg = CreateImage("SpringLogo", frameImg.transform, registry.GetSprite("ui/spring-festival-v6/logo_spring.png"), new Vector2(0.32f, 0.72f), new Vector2(0.68f, 0.96f), false);
+            var lobbyShellGo = new GameObject("LobbyShell1to1", typeof(RectTransform), typeof(Image));
+            lobbyShellGo.transform.SetParent(lobbyGo.transform, false);
+            var lobbyShellRt = lobbyShellGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceCenteredNative(lobbyShellRt, lobbyLayout.masterWidth, lobbyLayout.masterHeight);
+            var bgImg = lobbyShellGo.GetComponent<Image>();
+            bgImg.sprite = registry.GetSprite("ui/commercial-1to1/lobby/shell_empty.png")
+                           ?? registry.GetSprite("ui/spring-festival-v6/login_bg_spring.png");
+            bgImg.type = Image.Type.Simple;
+            bgImg.preserveAspect = false;
 
-            var redlineText = CreateText("RedlineBanner", frameImg.transform, "不肝·不氪·不像上班·随时玩 | 0数值外观直购 | 通行证永不过期", new Vector2(0.06f, 0.64f), new Vector2(0.94f, 0.71f), 19);
-            var statusText = CreateText("StatusText", frameImg.transform, "灵葫大作战就绪", new Vector2(0.06f, 0.56f), new Vector2(0.94f, 0.63f), 18);
+            var redlineText = CreateExactText("RedlineBanner", lobbyShellRt, lobbyLayout.rects["redlineText"],
+                "不肝·不氪·不像上班·随时玩 ｜ 零数值外观直购 ｜ 通行证永不过期", LinghuUiTextRole.BannerCreamJade, 28);
+            var statusText = CreateExactText("StatusText", lobbyShellRt, lobbyLayout.rects["statusText"],
+                "灵葫堂就绪 · 当前主角：关羽 · 糖泡：春雷灯笼(1189)", LinghuUiTextRole.StatusInk, 24);
 
+            // Real 4 playable heroes (关羽/林冲/孙悟空/赵云) mounted cleanly inside the 4 carved golden frames with direct click targets & WenKai captions
+            string[] realHeroKeys =
+            {
+                "ui/spring-wardrobe-portraits-v1/guan-yu/sunset.png",
+                "ui/spring-wardrobe-portraits-v1/lin-chong/sunset.png",
+                "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png",
+                "ui/spring-wardrobe-portraits-v1/zhao-yun/sunset.png"
+            };
+            string[] realHeroNames = { "关羽", "林冲", "孙悟空", "赵云" };
             var heroImages = new Image[4];
+            var heroCardButtons = new Button[4];
             for (int i = 0; i < 4; i++)
             {
-                float x0 = 0.07f + i * 0.14f;
-                heroImages[i] = CreateImage($"HeroPortrait_{i + 1}", frameImg.transform,
-                    registry.GetSprite($"ui/spring-festival-v6/portrait_role_{i + 1}_spring.png"),
-                    new Vector2(x0, 0.27f), new Vector2(x0 + 0.12f, 0.52f), false);
+                Rect slotRect = lobbyLayout.rects[$"heroSlot{i + 1}"];
+                var maskGo = new GameObject($"HeroSlotMask_{i + 1}", typeof(RectTransform), typeof(RectMask2D));
+                maskGo.transform.SetParent(lobbyShellRt, false);
+                var maskRt = maskGo.GetComponent<RectTransform>();
+                LinghuUiLayout1to1.PlaceTopLeft(maskRt, slotRect);
+
+                // Expand inner image slightly to crop transparent margin around 512x512 portrait so hero fills frame boldly
+                var pGo = new GameObject($"HeroPortrait_{i + 1}", typeof(RectTransform), typeof(Image));
+                pGo.transform.SetParent(maskRt, false);
+                var pRt = pGo.GetComponent<RectTransform>();
+                LinghuUiLayout1to1.PlaceCenteredNative(pRt, slotRect.width * 1.32f, slotRect.height * 1.32f);
+                var pImg = pGo.GetComponent<Image>();
+                pImg.sprite = registry.GetSprite(realHeroKeys[i]) ?? registry.GetSprite($"ui/spring-festival-v6/portrait_role_{i + 1}_spring.png");
+                pImg.type = Image.Type.Simple;
+                pImg.preserveAspect = true;
+                pImg.raycastTarget = false;
+                heroImages[i] = pImg;
+
+                // Direct click hit target covering the golden hero portrait card
+                heroCardButtons[i] = CreateHitZoneButton($"BtnHeroCard_{i + 1}", lobbyShellRt,
+                    new Rect(slotRect.x - 16f, slotRect.y - 20f, slotRect.width + 32f, slotRect.height + 76f));
+
+                // WenKai brush caption centered cleanly on the parchment strip directly beneath each golden frame
+                CreateExactText($"HeroCaption_{i + 1}", lobbyShellRt,
+                    new Rect(slotRect.x, slotRect.y + slotRect.height + 28f, slotRect.width, 34f),
+                    realHeroNames[i], LinghuUiTextRole.ButtonInk, 26f);
             }
 
+            // 2 real 0-P2W Spring bubble skins inside carved jade pedestals with direct click targets
             var skinImages = new Image[2];
-            skinImages[0] = CreateImage("BubbleSkin_1189", frameImg.transform, registry.GetSprite("effects/bubbles/skins/1189/00.png"), new Vector2(0.67f, 0.30f), new Vector2(0.79f, 0.49f), false);
-            skinImages[1] = CreateImage("BubbleSkin_1445", frameImg.transform, registry.GetSprite("effects/bubbles/skins/1445/00.png"), new Vector2(0.81f, 0.30f), new Vector2(0.93f, 0.49f), false);
+            var bubbleCardButtons = new Button[2];
+            Rect bub1 = lobbyLayout.rects["bubbleSlot1"];
+            Rect bub2 = lobbyLayout.rects["bubbleSlot2"];
+            skinImages[0] = CreateExactImage("BubbleSkin_1189", lobbyShellRt, InsetRect(bub1, 14f),
+                registry.GetSprite("effects/bubbles/skins/1189/00.png"), true);
+            skinImages[0].raycastTarget = false;
+            bubbleCardButtons[0] = CreateHitZoneButton("BtnBubbleCard_1189", lobbyShellRt, bub1);
 
-            var primarySp = registry.GetSprite("ui/spring-festival-v6/primary_btn_spring.png") ?? registry.GetSprite("ui/primary-normal.png");
-            var secondarySp = registry.GetSprite("ui/controls/secondary-normal.png");
+            skinImages[1] = CreateExactImage("BubbleSkin_1445", lobbyShellRt, InsetRect(bub2, 14f),
+                registry.GetSprite("effects/bubbles/skins/1445/00.png"), true);
+            skinImages[1].raycastTarget = false;
+            bubbleCardButtons[1] = CreateHitZoneButton("BtnBubbleCard_1445", lobbyShellRt, bub2);
 
-            var btnOffline = CreateButton("BtnOfflinePractice", frameImg.transform, primarySp, "离线演武", new Vector2(0.05f, 0.15f), new Vector2(0.19f, 0.24f), 17);
-            var btnLogin = CreateButton("BtnLogin", frameImg.transform, primarySp, "登录灵葫堂", new Vector2(0.20f, 0.15f), new Vector2(0.34f, 0.24f), 17);
-            var btnQuick = CreateButton("BtnQuickMatch", frameImg.transform, primarySp, "1-4人竞技", new Vector2(0.35f, 0.15f), new Vector2(0.49f, 0.24f), 17);
-            var btnCoop = CreateButton("BtnCoop", frameImg.transform, primarySp, "合作探险", new Vector2(0.50f, 0.15f), new Vector2(0.64f, 0.24f), 17);
-            var btnHero = CreateButton("BtnSwitchHero", frameImg.transform, secondarySp, "切换主角", new Vector2(0.65f, 0.15f), new Vector2(0.79f, 0.24f), 17);
-            var btnSkin = CreateButton("BtnSwitchSkin", frameImg.transform, secondarySp, "切换糖泡", new Vector2(0.80f, 0.15f), new Vector2(0.94f, 0.24f), 17);
+            // All 14 Lobby buttons driven strictly by layout.json rects & same-source slices
+            var btnClarity = CreateExactButton("BtnClarityMode", lobbyShellRt, lobbyLayout.rects["btn_clarity"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_clarity.png"), "纯净:关", LinghuUiTextRole.ButtonInk, 26);
+            var btnMute = CreateExactButton("BtnToggleMute", lobbyShellRt, lobbyLayout.rects["btn_mute"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_mute.png"), "    声音", LinghuUiTextRole.ButtonInk, 26);
+            var muteIcon = CreateExactImage("MuteIcon", btnMute.GetComponent<RectTransform>(), lobbyLayout.rects["muteIconInBtn"],
+                registry.GetSprite("ui/spring-sound-toggle-v1/sound-on.png"), true);
 
-            var btnShop = CreateButton("BtnFairShop", frameImg.transform, secondarySp, "0数值直购", new Vector2(0.05f, 0.05f), new Vector2(0.16f, 0.13f), 15);
-            var btnAd = CreateButton("BtnVoluntaryAd", frameImg.transform, secondarySp, "激励/免广卡", new Vector2(0.17f, 0.05f), new Vector2(0.28f, 0.13f), 15);
-            var btnPass = CreateButton("BtnEternalPass", frameImg.transform, secondarySp, "永不过期卷", new Vector2(0.29f, 0.05f), new Vector2(0.40f, 0.13f), 15);
-            var btnSeason = CreateButton("BtnSeasonRetro", frameImg.transform, secondarySp, "赛季回溯", new Vector2(0.41f, 0.05f), new Vector2(0.51f, 0.13f), 15);
-            var btnCup = CreateButton("BtnWeekendCup", frameImg.transform, secondarySp, "周末杯/穿搭", new Vector2(0.52f, 0.05f), new Vector2(0.63f, 0.13f), 15);
-            var btnWorkshop = CreateButton("BtnWorkshop", frameImg.transform, secondarySp, "残局工坊", new Vector2(0.64f, 0.05f), new Vector2(0.74f, 0.13f), 15);
-            var btnClarity = CreateButton("BtnClarityMode", frameImg.transform, secondarySp, "纯净:关", new Vector2(0.75f, 0.05f), new Vector2(0.84f, 0.13f), 15);
-            var btnMute = CreateButton("BtnToggleMute", frameImg.transform, secondarySp, "声音", new Vector2(0.85f, 0.05f), new Vector2(0.94f, 0.13f), 15);
-            var muteIcon = CreateImage("MuteIcon", btnMute.transform, registry.GetSprite("ui/spring-sound-toggle-v1/sound-on.png"), new Vector2(0.06f, 0.16f), new Vector2(0.34f, 0.84f), false);
+            var btnHero = CreateExactButton("BtnSwitchHero", lobbyShellRt, lobbyLayout.rects["btn_switch_hero"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_switch_hero.png"), "切换主角", LinghuUiTextRole.ButtonInk, 30);
+            var btnSkin = CreateExactButton("BtnSwitchSkin", lobbyShellRt, lobbyLayout.rects["btn_switch_skin"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_switch_skin.png"), "切换糖泡", LinghuUiTextRole.ButtonInk, 26);
+
+            var btnOffline = CreateExactButton("BtnOfflinePractice", lobbyShellRt, lobbyLayout.rects["btn_offline"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_offline.png"), "离线演武", LinghuUiTextRole.PrimaryCreamRed, 36);
+            var btnQuick = CreateExactButton("BtnQuickMatch", lobbyShellRt, lobbyLayout.rects["btn_quick"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_quick.png"), "1-4人竞技", LinghuUiTextRole.PrimaryCreamJade, 34);
+            var btnCoop = CreateExactButton("BtnCoop", lobbyShellRt, lobbyLayout.rects["btn_coop"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_coop.png"), "合作探险", LinghuUiTextRole.PrimaryCreamJade, 36);
+            var btnLogin = CreateExactButton("BtnLogin", lobbyShellRt, lobbyLayout.rects["btn_login"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_login.png"), "登录灵葫堂", LinghuUiTextRole.PrimaryCreamGold, 32);
+
+            var btnShop = CreateExactButton("BtnFairShop", lobbyShellRt, lobbyLayout.rects["btn_shop"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_shop.png"), "零数值直购", LinghuUiTextRole.ButtonInk, 32);
+            var btnAd = CreateExactButton("BtnVoluntaryAd", lobbyShellRt, lobbyLayout.rects["btn_ad"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_ad.png"), "激励免广卡", LinghuUiTextRole.ButtonInk, 32);
+            var btnPass = CreateExactButton("BtnEternalPass", lobbyShellRt, lobbyLayout.rects["btn_pass"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_pass.png"), "永不过期卷", LinghuUiTextRole.ButtonInk, 32);
+            var btnSeason = CreateExactButton("BtnSeasonRetro", lobbyShellRt, lobbyLayout.rects["btn_season"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_season.png"), "赛季回溯", LinghuUiTextRole.ButtonInk, 32);
+            var btnCup = CreateExactButton("BtnWeekendCup", lobbyShellRt, lobbyLayout.rects["btn_cup"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_cup.png"), "周末杯穿搭", LinghuUiTextRole.ButtonInk, 32);
+            var btnWorkshop = CreateExactButton("BtnWorkshop", lobbyShellRt, lobbyLayout.rects["btn_workshop"],
+                registry.GetSprite("ui/commercial-1to1/lobby/btn_workshop.png"), "残局工坊", LinghuUiTextRole.ButtonInk, 32);
+
             communityWired = btnSeason != null && btnCup != null && btnWorkshop != null;
 
-            // 2) Live Battle Top HUD + Callout Toast + Responsive Touch Controls (D-Pad + Action Buttons)
+            // =========================================================================
+            // 2) BATTLE HUD PANEL — 1:1 Edge-Anchored Commercial Clusters (scale=1.000)
+            // =========================================================================
             var hudGo = new GameObject("BattleHudPanel", typeof(RectTransform));
             hudGo.transform.SetParent(safeGo.transform, false);
             Stretch(hudGo.GetComponent<RectTransform>());
             var hudCg = hudGo.AddComponent<CanvasGroup>();
 
-            var hudBar = CreateImage("TopHudBar", hudGo.transform, registry.GetSprite("ui/spring-festival-v6/hud_bar_spring.png"), new Vector2(0.02f, 0.90f), new Vector2(0.98f, 0.99f), true);
-            var netBadge = CreateImage("NetStateBadge", hudBar.transform, registry.GetSprite("ui/spring-network-states-v1/online.png"), new Vector2(0.01f, 0.14f), new Vector2(0.055f, 0.86f), false);
-            var hudText = CreateText("BattleHudText", hudBar.transform, "对局准备中...", new Vector2(0.06f, 0.08f), new Vector2(0.84f, 0.92f), 17);
-            var btnBack = CreateButton("BtnBackToLobby", hudBar.transform, secondarySp, "返回大厅", new Vector2(0.85f, 0.10f), new Vector2(0.98f, 0.90f), 17);
+            // Top HUD Bar (1683x106 native centered at top-center y=10, leaving ~118px safe margin on both sides for mini-game capsule)
+            var topBarSp = registry.GetSprite("ui/commercial-1to1/battle_hud/top_bar.png");
+            var topBarGo = new GameObject("TopHudBar", typeof(RectTransform), typeof(Image));
+            topBarGo.transform.SetParent(hudGo.transform, false);
+            var topBarRt = topBarGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceEdgeNative(topBarRt, "top-center", 0f, 10f, 1683f, 106f);
+            var topBarImg = topBarGo.GetComponent<Image>();
+            topBarImg.sprite = topBarSp;
+            topBarImg.type = Image.Type.Simple;
 
-            // Floating AI Callout / Boss Event Banner (below TopHudBar, non-blocking)
-            var calloutPlate = CreateImage("CalloutBanner", hudGo.transform, registry.GetSprite("ui/spring-festival-settings-v1/toast/plate.png") ?? secondarySp, new Vector2(0.24f, 0.81f), new Vector2(0.76f, 0.89f), true);
+            var netBadge = CreateExactImage("NetStateBadge", topBarRt, InsetRect(hudLayout.rects["netBadgeInTopBar"], 6f),
+                registry.GetSprite("ui/spring-network-states-v1/online.png"), true);
+            var hudText = CreateExactText("BattleHudText", topBarRt, hudLayout.rects["hudTextInTopBar"],
+                "经典竞技 · 剩余 180.0s · 角色 4 · 泡泡 0 · 波次 1", LinghuUiTextRole.BannerCreamJade, 28);
+            var btnBack = CreateExactButton("BtnBackToLobby", topBarRt, hudLayout.rects["btnBackInTopBar"],
+                registry.GetSprite("ui/commercial-1to1/battle_hud/btn_back.png"), "返回大厅", LinghuUiTextRole.PrimaryCreamRed, 28);
+
+            // Callout Scroll Banner (908x79 native top-center y=114, zero overlap with 15x13 arena)
+            var calloutGo = new GameObject("CalloutBanner", typeof(RectTransform), typeof(Image));
+            calloutGo.transform.SetParent(hudGo.transform, false);
+            var calloutRt = calloutGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceEdgeNative(calloutRt, "top-center", 0f, 114f, 908f, 79f);
+            var calloutPlate = calloutGo.GetComponent<Image>();
+            calloutPlate.sprite = registry.GetSprite("ui/commercial-1to1/battle_hud/callout_banner.png");
+            calloutPlate.type = Image.Type.Simple;
             calloutPlate.raycastTarget = false;
-            var calloutText = CreateText("CalloutText", calloutPlate.transform, "", new Vector2(0.04f, 0.08f), new Vector2(0.96f, 0.92f), 17);
+            var calloutText = CreateExactText("CalloutText", calloutRt, hudLayout.rects["calloutTextInBanner"],
+                "", LinghuUiTextRole.BodyInk, 26);
             calloutText.raycastTarget = false;
-            calloutPlate.gameObject.SetActive(false);
+            calloutGo.SetActive(false);
 
-            // Touch D-Pad (bottom-left) wired with native touch icons
-            var btnTouchUp = CreateIconButton("BtnTouchUp", hudGo.transform, registry.GetSprite("ui/touch-icons-20261113/up.png") ?? secondarySp, new Vector2(0.07f, 0.16f), new Vector2(0.13f, 0.25f));
-            var btnTouchDown = CreateIconButton("BtnTouchDown", hudGo.transform, registry.GetSprite("ui/touch-icons-20261113/down.png") ?? secondarySp, new Vector2(0.07f, 0.02f), new Vector2(0.13f, 0.11f));
-            var btnTouchLeft = CreateIconButton("BtnTouchLeft", hudGo.transform, registry.GetSprite("ui/touch-icons-20261113/left.png") ?? secondarySp, new Vector2(0.02f, 0.09f), new Vector2(0.08f, 0.18f));
-            var btnTouchRight = CreateIconButton("BtnTouchRight", hudGo.transform, registry.GetSprite("ui/touch-icons-20261113/right.png") ?? secondarySp, new Vector2(0.12f, 0.09f), new Vector2(0.18f, 0.18f));
+            // Bottom-Left Carved Jade Compass D-Pad (311x318 native tucked cleanly at [20, 20]) + 4 exact petal hit regions
+            var dpadGo = new GameObject("DpadCompassRoot", typeof(RectTransform), typeof(Image));
+            dpadGo.transform.SetParent(hudGo.transform, false);
+            var dpadRt = dpadGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceEdgeNative(dpadRt, "bottom-left", 20f, 20f, 311f, 318f);
+            var dpadImg = dpadGo.GetComponent<Image>();
+            dpadImg.sprite = registry.GetSprite("ui/commercial-1to1/battle_hud/dpad_compass.png");
+            dpadImg.type = Image.Type.Simple;
 
-            // Action cluster (bottom-right)
-            var btnBubble = CreateButton("BtnPlaceBubble", hudGo.transform, primarySp, "放泡 (Space)", new Vector2(0.82f, 0.13f), new Vector2(0.97f, 0.23f), 17);
-            var btnNeedle = CreateButton("BtnUseNeedle", hudGo.transform, secondarySp, "铜针自救 (E)", new Vector2(0.82f, 0.02f), new Vector2(0.97f, 0.11f), 17);
-            var btnKick = CreateButton("BtnKickBubble", hudGo.transform, secondarySp, "踢泡 (F)", new Vector2(0.67f, 0.13f), new Vector2(0.80f, 0.22f), 16);
-            var btnPush = CreateButton("BtnPushBox", hudGo.transform, secondarySp, "推箱 (G)", new Vector2(0.67f, 0.02f), new Vector2(0.80f, 0.11f), 16);
+            var btnTouchUp = CreateHitZoneButton("BtnTouchUp", dpadRt, hudLayout.rects["dpadUpInDpad"]);
+            var btnTouchDown = CreateHitZoneButton("BtnTouchDown", dpadRt, hudLayout.rects["dpadDownInDpad"]);
+            var btnTouchLeft = CreateHitZoneButton("BtnTouchLeft", dpadRt, hudLayout.rects["dpadLeftInDpad"]);
+            var btnTouchRight = CreateHitZoneButton("BtnTouchRight", dpadRt, hudLayout.rects["dpadRightInDpad"]);
+
+            // Bottom-Right Tactile Action Cluster (486x310 native tucked cleanly at [20, 20])
+            var actionGo = new GameObject("ActionClusterRoot", typeof(RectTransform));
+            actionGo.transform.SetParent(hudGo.transform, false);
+            var actionRt = actionGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceEdgeNative(actionRt, "bottom-right", 20f, 20f, 486f, 310f);
+
+            var btnBubble = CreateExactButton("BtnPlaceBubble", actionRt, hudLayout.rects["btnPlaceBubbleInActions"],
+                registry.GetSprite("ui/commercial-1to1/battle_hud/btn_place_bubble.png"), "放泡", LinghuUiTextRole.PrimaryCreamRed, 44);
+            var btnKick = CreateExactButton("BtnKickBubble", actionRt, hudLayout.rects["btnKickBubbleInActions"],
+                registry.GetSprite("ui/commercial-1to1/battle_hud/btn_kick_bubble.png"), "踢泡", LinghuUiTextRole.PrimaryCreamJade, 32);
+            var btnPush = CreateExactButton("BtnPushBox", actionRt, hudLayout.rects["btnPushBoxInActions"],
+                registry.GetSprite("ui/commercial-1to1/battle_hud/btn_push_box.png"), "推箱", LinghuUiTextRole.ButtonInk, 32);
+            var btnNeedle = CreateExactButton("BtnUseNeedle", actionRt, hudLayout.rects["btnUseNeedleInActions"],
+                registry.GetSprite("ui/commercial-1to1/battle_hud/btn_use_needle.png"), "铜针自救", LinghuUiTextRole.PrimaryCreamJade, 30);
+
             hudGo.SetActive(false);
-
             touchWired = btnTouchUp != null && btnTouchDown != null && btnTouchLeft != null && btnTouchRight != null && btnKick != null && btnPush != null;
             hudBadgesWired = btnClarity != null && muteIcon != null && muteIcon.sprite != null && netBadge != null && netBadge.sprite != null && calloutPlate != null && calloutText != null;
 
-            // 3) Settlement Overlay (Modal)
+            // =========================================================================
+            // 3) SETTLEMENT MODAL — 1:1 Centered 1672x941 Floating Shell (scale=1.000, dim=0.85)
+            // =========================================================================
             var settleGo = new GameObject("SettlementPanel", typeof(RectTransform));
             settleGo.transform.SetParent(safeGo.transform, false);
             Stretch(settleGo.GetComponent<RectTransform>());
             var settleDim = settleGo.AddComponent<Image>();
-            settleDim.color = new Color(0f, 0f, 0f, 0.55f);
-            var settleCard = CreateImage("SettlementCard", settleGo.transform, registry.GetSprite("ui/paper-card.png"), new Vector2(0.26f, 0.22f), new Vector2(0.74f, 0.78f), true);
-            var crestImg = CreateImage("ResultCrest", settleCard.transform, registry.GetSprite("ui/results/victory.png"), new Vector2(0.25f, 0.45f), new Vector2(0.75f, 0.90f), false);
-            var settleText = CreateText("SettlementText", settleCard.transform, "对局结算", new Vector2(0.08f, 0.24f), new Vector2(0.92f, 0.42f), 19);
-            var btnSettleClose = CreateButton("BtnSettlementClose", settleCard.transform, primarySp, "返回灵葫堂", new Vector2(0.28f, 0.07f), new Vector2(0.72f, 0.20f), 18);
+            settleDim.color = new Color(0f, 0f, 0f, 0.85f);
+
+            var settleCardGo = new GameObject("SettlementCard", typeof(RectTransform), typeof(Image));
+            settleCardGo.transform.SetParent(settleGo.transform, false);
+            var settleCardRt = settleCardGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceCenteredNative(settleCardRt, settleLayout.masterWidth, settleLayout.masterHeight);
+            var settleCardImg = settleCardGo.GetComponent<Image>();
+            settleCardImg.sprite = registry.GetSprite("ui/commercial-1to1/settlement/shell_empty.png");
+            settleCardImg.type = Image.Type.Simple;
+
+            var crestImg = CreateExactImage("ResultCrest", settleCardRt, InsetRect(settleLayout.rects["crestSlot"], 12f),
+                registry.GetSprite("ui/spring-festival-v2/results/victory.png") ?? registry.GetSprite("ui/results/victory.png"), true);
+            var settleText = CreateExactText("SettlementText", settleCardRt, settleLayout.rects["summaryText"],
+                "大获全胜！奖励已记入永不过期游历通行证", LinghuUiTextRole.BodyInk, 38);
+            var btnSettleClose = CreateExactButton("BtnSettlementClose", settleCardRt, settleLayout.rects["btnClose"],
+                registry.GetSprite("ui/commercial-1to1/settlement/btn_close.png"), "返回灵葫堂", LinghuUiTextRole.PrimaryCreamRed, 44);
             settleGo.SetActive(false);
 
+            // =========================================================================
+            // 3.5) FEATURE MODAL — 1:1 Centered 1680x944 Floating Shell (scale=1.000, dim=0.85)
+            // =========================================================================
+            var featureGo = new GameObject("FeatureModalPanel", typeof(RectTransform));
+            featureGo.transform.SetParent(safeGo.transform, false);
+            Stretch(featureGo.GetComponent<RectTransform>());
+            var featureDim = featureGo.AddComponent<Image>();
+            featureDim.color = new Color(0f, 0f, 0f, 0.85f);
+
+            var featureCardGo = new GameObject("FeatureModalCard", typeof(RectTransform), typeof(Image));
+            featureCardGo.transform.SetParent(featureGo.transform, false);
+            var featureCardRt = featureCardGo.GetComponent<RectTransform>();
+            LinghuUiLayout1to1.PlaceCenteredNative(featureCardRt, featureLayout.masterWidth, featureLayout.masterHeight);
+            var featureCardImg = featureCardGo.GetComponent<Image>();
+            featureCardImg.sprite = registry.GetSprite("ui/commercial-1to1/feature_modal/shell_empty.png");
+            featureCardImg.type = Image.Type.Simple;
+
+            var featureTitleText = CreateExactText("FeatureModalTitle", featureCardRt, featureLayout.rects["titleText"],
+                "零数值奇珍阁", LinghuUiTextRole.TitleCreamJade, 48f);
+            var featureSubtitleText = CreateExactText("FeatureModalSubtitle", featureCardRt, featureLayout.rects["subtitleText"],
+                "纯外观直购 · 0数值加成 · 无概率抽卡 · 缺件享85折", LinghuUiTextRole.StatusInk, 24f);
+            var featureIconImg = CreateExactImage("FeatureModalIcon", featureCardRt, InsetRect(featureLayout.rects["iconSlot"], 10f),
+                registry.GetSprite("effects/bubbles/skins/1189/00.png"), true);
+            var featureCaptionText = CreateExactText("FeatureModalCaption", featureCardRt, featureLayout.rects["captionText"],
+                "春雷灯笼糖泡 (1189)", LinghuUiTextRole.ButtonInk, 26f);
+            var featureBodyText = CreateExactText("FeatureModalBody", featureCardRt, featureLayout.rects["bodyText"],
+                "【春雷灯笼糖泡】纯外观特效，0 战斗属性加成。", LinghuUiTextRole.BodyInk, 26f, TextAlignmentOptions.TopLeft, true);
+            featureBodyText.lineSpacing = 12f;
+
+            var btnFeatureCloseX = CreateExactButton("BtnFeatureCloseX", featureCardRt, featureLayout.rects["btnCloseX"],
+                registry.GetSprite("ui/commercial-1to1/feature_modal/btn_close_x.png"), null, LinghuUiTextRole.TitleCreamJade, 24f);
+            var btnFeatureCancel = CreateExactButton("BtnFeatureCancel", featureCardRt, featureLayout.rects["btnCancel"],
+                registry.GetSprite("ui/commercial-1to1/feature_modal/btn_cancel.png"), "返回大厅", LinghuUiTextRole.ButtonInk, 32f);
+            var btnFeatureConfirm = CreateExactButton("BtnFeatureConfirm", featureCardRt, featureLayout.rects["btnConfirm"],
+                registry.GetSprite("ui/commercial-1to1/feature_modal/btn_confirm.png"), "立即直购", LinghuUiTextRole.PrimaryCreamJade, 32f);
+            featureGo.SetActive(false);
+
+            // Verify scale=1.000 & TMP WenKai SDF typography gates across all generated UI (zero legacy UnityEngine.UI.Text!)
+            scaleExact = lobbyShellRt.localScale == Vector3.one
+                && topBarRt.localScale == Vector3.one
+                && dpadRt.localScale == Vector3.one
+                && actionRt.localScale == Vector3.one
+                && settleCardRt.localScale == Vector3.one
+                && featureCardRt.localScale == Vector3.one
+                && scaler.referenceResolution == new Vector2(1920, 1080)
+                && Mathf.Abs(scaler.matchWidthOrHeight - 1f) < 0.001f;
+
+            legacyUiTextCount = canvasGo.GetComponentsInChildren<Text>(true).Length;
+            legacyFontCount = legacyUiTextCount;
+            wenkaiSdfCount = 0;
+            foreach (var txt in canvasGo.GetComponentsInChildren<TMP_Text>(true))
+            {
+                if (LinghuUiTypography.IsPrimaryWenKaiSdf(txt.font)) wenkaiSdfCount++;
+                else legacyFontCount++;
+            }
+            wenkaiOk = wenkaiSdfCount > 0 && legacyUiTextCount == 0 && legacyFontCount == 0;
+
+            // =========================================================================
             // 4) Runtime App + 15x13 BattleArenaView + AudioController
+            // =========================================================================
             var appGo = new GameObject("LinghuGameApp");
             var net = appGo.AddComponent<LinghuNetworkClient>();
             var inp = appGo.AddComponent<LinghuUnifiedInputController>();
@@ -568,16 +931,27 @@ namespace Linghu.Editor
             app.battleHudPanel = hudGo;
             app.hudCanvasGroup = hudCg;
             app.settlementPanel = settleGo;
+            app.featureModalPanel = featureGo;
+            app.featureModalTitleText = featureTitleText;
+            app.featureModalSubtitleText = featureSubtitleText;
+            app.featureModalCaptionText = featureCaptionText;
+            app.featureModalBodyText = featureBodyText;
+            app.featureModalIconImage = featureIconImg;
+            app.btnFeatureModalConfirm = btnFeatureConfirm;
+            app.btnFeatureModalCancel = btnFeatureCancel;
+            app.btnFeatureModalCloseX = btnFeatureCloseX;
             app.backgroundImage = bgImg;
-            app.logoImage = logoImg;
+            app.logoImage = null; // Logo is seamlessly locked at max_diff=0 inside LobbyShell1to1
             app.settlementCrestImage = crestImg;
             app.heroPortraitImages = heroImages;
+            app.heroCardButtons = heroCardButtons;
             app.bubbleSkinPreviewImages = skinImages;
+            app.bubbleCardButtons = bubbleCardButtons;
             app.redlineBannerText = redlineText;
             app.statusText = statusText;
             app.battleHudText = hudText;
             app.settlementText = settleText;
-            app.calloutBanner = calloutPlate.gameObject;
+            app.calloutBanner = calloutGo;
             app.calloutText = calloutText;
             app.muteIconImage = muteIcon;
             app.netStateImage = netBadge;
@@ -611,6 +985,11 @@ namespace Linghu.Editor
             EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(MainScenePath, true) };
         }
 
+        private static Rect InsetRect(Rect r, float pad)
+        {
+            return new Rect(r.x + pad, r.y + pad, Mathf.Max(1f, r.width - 2f * pad), Mathf.Max(1f, r.height - 2f * pad));
+        }
+
         private static void Stretch(RectTransform rt)
         {
             rt.anchorMin = Vector2.zero;
@@ -619,56 +998,75 @@ namespace Linghu.Editor
             rt.offsetMax = Vector2.zero;
         }
 
-        private static Image CreateImage(string name, Transform parent, Sprite sprite, Vector2 anchorMin, Vector2 anchorMax, bool sliced)
+        private static Image CreateExactImage(string name, Transform parent, Rect rect, Sprite sprite, bool preserveAspect)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Image));
             go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = anchorMin;
-            rt.anchorMax = anchorMax;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
+            LinghuUiLayout1to1.PlaceTopLeft(go.GetComponent<RectTransform>(), rect);
             var img = go.GetComponent<Image>();
             img.sprite = sprite;
-            img.type = sliced && sprite != null ? Image.Type.Sliced : Image.Type.Simple;
-            img.preserveAspect = !sliced;
+            img.type = Image.Type.Simple;
+            img.preserveAspect = preserveAspect;
             return img;
         }
 
-        private static Text CreateText(string name, Transform parent, string content, Vector2 anchorMin, Vector2 anchorMax, int fontSize)
+        private static TextMeshProUGUI CreateExactText(
+            string name,
+            Transform parent,
+            Rect rect,
+            string content,
+            LinghuUiTextRole role,
+            float fontSize,
+            TextAlignmentOptions alignment = TextAlignmentOptions.Center,
+            bool enableWrapping = false)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Text));
+            var go = new GameObject(name, typeof(RectTransform), typeof(TextMeshProUGUI));
             go.transform.SetParent(parent, false);
-            var rt = go.GetComponent<RectTransform>();
-            rt.anchorMin = anchorMin;
-            rt.anchorMax = anchorMax;
-            rt.offsetMin = Vector2.zero;
-            rt.offsetMax = Vector2.zero;
-            var txt = go.GetComponent<Text>();
+            LinghuUiLayout1to1.PlaceTopLeft(go.GetComponent<RectTransform>(), rect);
+            var txt = go.GetComponent<TextMeshProUGUI>();
             txt.text = content;
-            txt.fontSize = fontSize;
-            txt.alignment = TextAnchor.MiddleCenter;
-            txt.color = new Color(0.98f, 0.94f, 0.82f, 1f);
-            txt.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            var outline = go.AddComponent<Outline>();
-            outline.effectColor = new Color(0.10f, 0.04f, 0.02f, 0.78f);
-            outline.effectDistance = new Vector2(1.2f, -1.2f);
+            LinghuUiTypography.Apply(txt, role, fontSize, alignment, enableWrapping);
             return txt;
         }
 
-        private static Button CreateButton(string name, Transform parent, Sprite bg, string label, Vector2 anchorMin, Vector2 anchorMax, int fontSize = 16)
+        private static Button CreateExactButton(string name, Transform parent, Rect rect, Sprite bg, string label, LinghuUiTextRole role, float fontSize)
         {
-            var img = CreateImage(name, parent, bg, anchorMin, anchorMax, true);
+            var img = CreateExactImage(name, parent, rect, bg, false);
             var btn = img.gameObject.AddComponent<Button>();
-            CreateText("Label", img.transform, label, Vector2.zero, Vector2.one, fontSize);
+            var colors = btn.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.04f, 1.03f, 0.98f, 1f);
+            colors.pressedColor = new Color(0.88f, 0.85f, 0.80f, 1f);
+            colors.fadeDuration = 0.08f;
+            btn.colors = colors;
+
+            if (!string.IsNullOrEmpty(label))
+            {
+                var lblGo = new GameObject("Label", typeof(RectTransform), typeof(TextMeshProUGUI));
+                lblGo.transform.SetParent(img.transform, false);
+                Stretch(lblGo.GetComponent<RectTransform>());
+                var txt = lblGo.GetComponent<TextMeshProUGUI>();
+                txt.text = label;
+                txt.raycastTarget = false;
+                LinghuUiTypography.Apply(txt, role, fontSize);
+            }
             return btn;
         }
 
-        private static Button CreateIconButton(string name, Transform parent, Sprite icon, Vector2 anchorMin, Vector2 anchorMax)
+        private static Button CreateHitZoneButton(string name, Transform parent, Rect rect)
         {
-            var img = CreateImage(name, parent, icon, anchorMin, anchorMax, false);
-            img.color = new Color(1f, 1f, 1f, 0.88f);
-            return img.gameObject.AddComponent<Button>();
+            var go = new GameObject(name, typeof(RectTransform), typeof(Image), typeof(Button));
+            go.transform.SetParent(parent, false);
+            LinghuUiLayout1to1.PlaceTopLeft(go.GetComponent<RectTransform>(), rect);
+            var img = go.GetComponent<Image>();
+            img.color = new Color(1f, 1f, 1f, 0.004f); // Invisible raycast hit zone strictly over the master D-pad petal
+            var btn = go.GetComponent<Button>();
+            var colors = btn.colors;
+            colors.normalColor = new Color(1f, 1f, 1f, 0.004f);
+            colors.highlightedColor = new Color(1f, 0.96f, 0.78f, 0.14f);
+            colors.pressedColor = new Color(1f, 0.92f, 0.65f, 0.28f);
+            btn.colors = colors;
+            return btn;
         }
     }
 }

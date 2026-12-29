@@ -75,29 +75,41 @@ namespace Linghu.Editor
             ti.filterMode = FilterMode.Bilinear;
 
             string rel = norm.Substring("Assets/Art/".Length);
+            bool isCommercial1to1 = rel.StartsWith("ui/commercial-1to1/", StringComparison.OrdinalIgnoreCase)
+                || rel.StartsWith("ui/spring-festival-v1/arena/", StringComparison.OrdinalIgnoreCase)
+                || rel.StartsWith("ui/spring-festival-v1/courtyard/", StringComparison.OrdinalIgnoreCase);
+
             var borders = LoadNineSliceBorders();
             if (borders.TryGetValue(rel, out Vector4 border))
             {
                 ti.spriteBorder = border;
             }
 
-            // Mobile ASTC 6x6 compression
+            int maxSz = isCommercial1to1 ? 2048 : 1024;
+            if (isCommercial1to1)
+            {
+                ti.npotScale = TextureImporterNPOTScale.None;
+                ti.maxTextureSize = 2048;
+                ti.textureCompression = TextureImporterCompression.Uncompressed;
+            }
+
+            // Mobile ASTC 6x6 compression (2048 for 1:1 commercial UI shells & master arenas)
             var android = ti.GetPlatformTextureSettings("Android");
             android.overridden = true;
-            android.maxTextureSize = 1024;
-            android.format = TextureImporterFormat.ASTC_6x6;
+            android.maxTextureSize = maxSz;
+            android.format = isCommercial1to1 ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
             ti.SetPlatformTextureSettings(android);
 
             var ios = ti.GetPlatformTextureSettings("iPhone");
             ios.overridden = true;
-            ios.maxTextureSize = 1024;
-            ios.format = TextureImporterFormat.ASTC_6x6;
+            ios.maxTextureSize = maxSz;
+            ios.format = isCommercial1to1 ? TextureImporterFormat.ASTC_4x4 : TextureImporterFormat.ASTC_6x6;
             ti.SetPlatformTextureSettings(ios);
 
-            // WebGL / MiniGame memory cap
+            // WebGL / MiniGame memory cap (2048 for 1:1 commercial UI shells)
             var webgl = ti.GetPlatformTextureSettings("WebGL");
             webgl.overridden = true;
-            webgl.maxTextureSize = 1024;
+            webgl.maxTextureSize = maxSz;
             webgl.format = TextureImporterFormat.Automatic;
             ti.SetPlatformTextureSettings(webgl);
         }

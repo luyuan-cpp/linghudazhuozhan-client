@@ -4,6 +4,7 @@ using Linghu.Art;
 using Linghu.Input;
 using Linghu.Network;
 using Linghu.Platform;
+using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -32,21 +33,32 @@ namespace Linghu.Gameplay
         public GameObject battleHudPanel;
         public CanvasGroup hudCanvasGroup;
         public GameObject settlementPanel;
+        public GameObject featureModalPanel;
 
         [Header("UI Wiring")]
-        public Text statusText;
-        public Text redlineBannerText;
-        public Text battleHudText;
-        public Text settlementText;
+        public TMP_Text statusText;
+        public TMP_Text redlineBannerText;
+        public TMP_Text battleHudText;
+        public TMP_Text settlementText;
         public GameObject calloutBanner;
-        public Text calloutText;
+        public TMP_Text calloutText;
+        public TMP_Text featureModalTitleText;
+        public TMP_Text featureModalSubtitleText;
+        public TMP_Text featureModalCaptionText;
+        public TMP_Text featureModalBodyText;
+        public Image featureModalIconImage;
+        public Button btnFeatureModalConfirm;
+        public Button btnFeatureModalCancel;
+        public Button btnFeatureModalCloseX;
         public Image backgroundImage;
         public Image logoImage;
         public Image settlementCrestImage;
         public Image muteIconImage;
         public Image netStateImage;
         public Image[] heroPortraitImages;
+        public Button[] heroCardButtons;
         public Image[] bubbleSkinPreviewImages;
+        public Button[] bubbleCardButtons;
         public Button btnLogin;
         public Button btnOfflinePractice;
         public Button btnQuickMatch;
@@ -97,6 +109,7 @@ namespace Linghu.Gameplay
         private float _calloutTimer;
         private int _prevBubbleCount;
         private Coroutine _reconnectRoutine;
+        private System.Action _featureModalAction;
 
         private void Awake()
         {
@@ -172,12 +185,33 @@ namespace Linghu.Gameplay
             });
             if (btnSwitchHero != null) btnSwitchHero.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSwitchHero(); });
             if (btnSwitchBubbleSkin != null) btnSwitchBubbleSkin.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSwitchBubbleSkin(); });
-            if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickBuyCosmeticBubble(); });
-            if (btnAdFreeOrReward != null) btnAdFreeOrReward.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickVoluntaryAdReward(); });
-            if (btnPassClaim != null) btnPassClaim.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickClaimPass(); });
-            if (btnSeasonRetro != null) btnSeasonRetro.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSeasonState(); });
-            if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickWeekendCupAndShowcase(); });
-            if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickWorkshopPlay(); });
+            if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("零数值奇珍阁", "纯外观直购 · 0数值加成 · 无概率抽卡 · 缺件享85折", "春雷灯笼糖泡 (1189)", "【春雷灯笼糖泡】纯外观特效，售价 120 玉璧，0 战斗属性加成。\n\n• 严守良心商业化红线：不卖属性、不开盲盒抽卡\n• 支持好友赠礼、1 小时免费试穿与穿搭码一键抄作业\n• 幂等票据保护，断线不重复扣费", "effects/bubbles/skins/1189/00.png", "立即直购", OnClickBuyCosmeticBubble); });
+            if (btnAdFreeOrReward != null) btnAdFreeOrReward.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("良心激励与免广卡", "零强制插屏 · 永久免广卡自动秒领 · 绝不打断游玩", "永久免广告卡", "【良心广告承诺】\n• 严禁任何强制插屏广告与误触跳转\n• 激励视频 100% 自愿观看，奖励外观币（0 数值）\n• 持有「永久免广告卡」后一键直接免看秒领，终生有效", "ui/spring-festival-v1/ornaments/lantern.png", "领取激励奖励", OnClickVoluntaryAdReward); });
+            if (btnPassClaim != null) btnPassClaim.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("游历手记 · 双卷书架", "永不过期 · 绝不赛季清零 · 4周回归蓄水池", "新春双卷游历手记", "【反「像上班」核心设计】\n• 无每日签到、无定点领体力、无日清一条龙焦虑\n• 双卷永不过期：随时自由切换书卷进度，满点自动顺延\n• 暂时忙碌离开数周，回归自动累积 4 周滚存蓄水池", "ui/spring-festival-v2/results/victory.png", "领取手记奖励", OnClickClaimPass); });
+            if (btnSeasonRetro != null) btnSeasonRetro.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("六季轮换与徽章回溯", "全历史徽章永不绝版 · 溢出积分自动补领往期", "六季永恒徽章册", "【绝版焦虑终结机制】\n• 6 大节气主题赛季循环轮换，每期仅需轻松对局即可满点\n• 满点后的溢出积分自动流向你指定的任意往期赛季徽章\n• 所有历史荣誉徽章均可通过正常游玩 100% 免费收集", "ui/spring-mode-badges-v1/classic.png", "查询赛季进度", OnClickSeasonState); });
+            if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("周末杯 · 冠军穿搭橱窗", "0押注纯助威 · 严禁对赌 · 1小时试穿冠军穿搭", "周末杯冠军橱窗", "【轻松观赛与外观共赏】\n• 周末杯支持 0 玉璧免费助威打 call（严禁任何形式对赌押注）\n• 冠军穿搭橱窗自动生成穿搭码 LH1:...，支持 1 小时免费试穿\n• 已有件自动扣除，缺件享 85 折一键抄作业补齐", "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png", "免费助威 / 查看", OnClickWeekendCupAndShowcase); });
+            if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("15×13 自证残局工坊", "作者亲自打通才可发布 · 零数值益智解谜", "玩家自证残局挑战", "【公平解谜创意工坊】\n• 自由摆放 15×13 格石墙、木箱与限定泡泡数\n• 独创「自证机制」：作者必须通过权威服亲自通关才可自动发布\n• 挑战玩家精选残局零体力消耗，通关可为作者点赞", "ui/spring-mode-badges-v1/push.png", "开局挑战残局", OnClickWorkshopPlay); });
+            if (btnFeatureModalCancel != null) btnFeatureModalCancel.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
+            if (btnFeatureModalCloseX != null) btnFeatureModalCloseX.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
+            if (btnFeatureModalConfirm != null) btnFeatureModalConfirm.onClick.AddListener(() => { audioController?.PlayUiClick(); var act = _featureModalAction; CloseFeatureModal(); act?.Invoke(); });
+            if (heroCardButtons != null)
+            {
+                for (int i = 0; i < heroCardButtons.Length; i++)
+                {
+                    int idx = i;
+                    if (heroCardButtons[i] != null)
+                        heroCardButtons[i].onClick.AddListener(() => { audioController?.PlayUiClick(); SelectHero(idx); });
+                }
+            }
+            if (bubbleCardButtons != null)
+            {
+                for (int i = 0; i < bubbleCardButtons.Length; i++)
+                {
+                    int skinIdx = i + 1;
+                    if (bubbleCardButtons[i] != null)
+                        bubbleCardButtons[i].onClick.AddListener(() => { audioController?.PlayUiClick(); SelectBubbleSkin(skinIdx); });
+                }
+            }
             if (btnToggleMute != null) btnToggleMute.onClick.AddListener(() => { audioController?.ToggleMute(); UpdateMuteIcon(); SetStatus(audioController != null && audioController.IsMuted ? "已静音" : "声音已开启"); });
             if (btnClarityMode != null) btnClarityMode.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickToggleClarity(); });
             if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(TriggerPlaceBubble);
@@ -266,6 +300,7 @@ namespace Linghu.Gameplay
             if (lobbyPanel != null) lobbyPanel.SetActive(true);
             if (battleHudPanel != null) battleHudPanel.SetActive(false);
             if (settlementPanel != null) settlementPanel.SetActive(false);
+            if (featureModalPanel != null) featureModalPanel.SetActive(false);
             if (hudCanvasGroup != null)
             {
                 hudCanvasGroup.interactable = true;
@@ -299,6 +334,7 @@ namespace Linghu.Gameplay
             if (lobbyPanel != null) lobbyPanel.SetActive(false);
             if (battleHudPanel != null) battleHudPanel.SetActive(true);
             if (settlementPanel != null) settlementPanel.SetActive(false);
+            if (featureModalPanel != null) featureModalPanel.SetActive(false);
             if (hudCanvasGroup != null)
             {
                 hudCanvasGroup.interactable = true;
@@ -331,8 +367,43 @@ namespace Linghu.Gameplay
         private void UpdateClarityButtonLabel()
         {
             if (btnClarityMode == null) return;
-            var txt = btnClarityMode.GetComponentInChildren<Text>();
-            if (txt != null) txt.text = _clarityMode ? "纯净模式:开" : "纯净模式:关";
+            var txt = btnClarityMode.GetComponentInChildren<TMP_Text>();
+            if (txt != null) txt.text = _clarityMode ? "纯净:开" : "纯净:关";
+        }
+
+        public void OpenFeatureModal(string title, string subtitle, string caption, string body, string spriteKey, string confirmLabel, System.Action onConfirm)
+        {
+            if (featureModalPanel == null)
+            {
+                onConfirm?.Invoke();
+                return;
+            }
+            _featureModalAction = onConfirm;
+            if (featureModalTitleText != null) featureModalTitleText.text = title;
+            if (featureModalSubtitleText != null) featureModalSubtitleText.text = subtitle;
+            if (featureModalCaptionText != null) featureModalCaptionText.text = caption;
+            if (featureModalBodyText != null) featureModalBodyText.text = body;
+            if (featureModalIconImage != null && artRegistry != null)
+            {
+                var sp = artRegistry.GetSprite(spriteKey);
+                if (sp != null) featureModalIconImage.sprite = sp;
+            }
+            if (btnFeatureModalConfirm != null)
+            {
+                var lbl = btnFeatureModalConfirm.GetComponentInChildren<TMP_Text>();
+                if (lbl != null) lbl.text = confirmLabel;
+            }
+            featureModalPanel.SetActive(true);
+            if (focusNavigator != null && btnFeatureModalConfirm != null)
+                focusNavigator.SetInitialFocus(btnFeatureModalConfirm);
+        }
+
+        public void CloseFeatureModal()
+        {
+            _featureModalAction = null;
+            if (featureModalPanel != null) featureModalPanel.SetActive(false);
+            if (focusNavigator != null && btnOfflinePractice != null)
+                focusNavigator.SetInitialFocus(btnOfflinePractice);
         }
 
         private void UpdateMuteIcon()
@@ -426,17 +497,21 @@ namespace Linghu.Gameplay
             SetStatus($"已切换拟人演武AI档位：【{_botDifficultyNames[_botDifficultyIndex]}】（0数值差异，仅调反应节奏与连环预判深度）");
         }
 
-        private void OnClickSwitchHero()
+        private void OnClickSwitchHero() => SelectHero((_heroIndex + 1) % _heroes.Length);
+
+        private void SelectHero(int idx)
         {
-            _heroIndex = (_heroIndex + 1) % _heroes.Length;
+            _heroIndex = Mathf.Clamp(idx, 0, _heroes.Length - 1);
             UpdateSelectionHighlights();
             SyncProfileLoadoutIfLoggedIn();
             SetStatus($"已切换经典主角：{_heroNames[_heroIndex]}（全员基础战斗数值完全一致，0-P2W）");
         }
 
-        private void OnClickSwitchBubbleSkin()
+        private void OnClickSwitchBubbleSkin() => SelectBubbleSkin((_skinIndex + 1) % _skins.Length);
+
+        private void SelectBubbleSkin(int idx)
         {
-            _skinIndex = (_skinIndex + 1) % _skins.Length;
+            _skinIndex = Mathf.Clamp(idx, 0, _skins.Length - 1);
             UpdateSelectionHighlights();
             SyncProfileLoadoutIfLoggedIn();
             SetStatus($"已切换纯外观糖泡皮肤：{_skinNames[_skinIndex]}（0数值加成）");
@@ -450,7 +525,7 @@ namespace Linghu.Gameplay
                 {
                     if (heroPortraitImages[i] == null) continue;
                     bool sel = i == _heroIndex;
-                    heroPortraitImages[i].color = sel ? Color.white : new Color(0.65f, 0.65f, 0.65f, 0.85f);
+                    heroPortraitImages[i].color = sel ? Color.white : new Color(0.84f, 0.84f, 0.84f, 0.96f);
                     heroPortraitImages[i].transform.localScale = sel ? new Vector3(1.06f, 1.06f, 1f) : Vector3.one;
                 }
             }
@@ -460,8 +535,8 @@ namespace Linghu.Gameplay
                 {
                     if (bubbleSkinPreviewImages[i] == null) continue;
                     bool sel = (_skinIndex == i + 1);
-                    bubbleSkinPreviewImages[i].color = sel ? Color.white : new Color(0.70f, 0.70f, 0.70f, 0.88f);
-                    bubbleSkinPreviewImages[i].transform.localScale = sel ? new Vector3(1.08f, 1.08f, 1f) : Vector3.one;
+                    bubbleSkinPreviewImages[i].color = sel ? Color.white : new Color(0.86f, 0.86f, 0.86f, 0.96f);
+                    bubbleSkinPreviewImages[i].transform.localScale = sel ? new Vector3(1.07f, 1.07f, 1f) : Vector3.one;
                 }
             }
         }
@@ -493,7 +568,8 @@ namespace Linghu.Gameplay
             if (artRegistry == null) return;
             if (backgroundImage != null)
             {
-                var bg = artRegistry.GetSprite("ui/spring-festival-v6/login_bg_spring.png");
+                var bg = artRegistry.GetSprite("ui/commercial-1to1/lobby/shell_empty.png")
+                         ?? artRegistry.GetSprite("ui/spring-festival-v6/login_bg_spring.png");
                 if (bg != null) backgroundImage.sprite = bg;
             }
             if (logoImage != null)
@@ -504,10 +580,10 @@ namespace Linghu.Gameplay
             }
             string[] heroKeys =
             {
-                "ui/spring-festival-v6/portrait_role_1_spring.png",
-                "ui/spring-festival-v6/portrait_role_2_spring.png",
-                "ui/spring-festival-v6/portrait_role_3_spring.png",
-                "ui/spring-festival-v6/portrait_role_4_spring.png"
+                "ui/spring-wardrobe-portraits-v1/guan-yu/sunset.png",
+                "ui/spring-wardrobe-portraits-v1/lin-chong/sunset.png",
+                "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png",
+                "ui/spring-wardrobe-portraits-v1/zhao-yun/sunset.png"
             };
             if (heroPortraitImages != null)
             {
@@ -515,7 +591,8 @@ namespace Linghu.Gameplay
                 {
                     if (heroPortraitImages[i] != null)
                     {
-                        var sp = artRegistry.GetSprite(heroKeys[i]);
+                        var sp = artRegistry.GetSprite(heroKeys[i])
+                                 ?? artRegistry.GetSprite($"ui/spring-festival-v6/portrait_role_{i + 1}_spring.png");
                         if (sp != null) heroPortraitImages[i].sprite = sp;
                     }
                 }
@@ -724,9 +801,12 @@ namespace Linghu.Gameplay
             string extraTag = string.IsNullOrEmpty(snap.secondary_affix) ? "" : $"+{snap.secondary_affix}";
             string duelTag = snap.golden_duel_active ? " [朱金战帖]" : "";
             string puzzleTag = snap.mode == "workshop_puzzle" ? $" 剩余泡泡:{snap.bubbles_remaining}" : "";
+            string modeZh = snap.mode == "coop_expedition" ? "合作探险"
+                : (snap.mode == "workshop_puzzle" ? "残局工坊"
+                : (snap.mode == "bun_scramble" ? "抢包山" : "经典竞技"));
             if (battleHudText != null)
             {
-                battleHudText.text = $"模式:{snap.mode} 词缀:{snap.affix}{extraTag}{duelTag}{diffTag}{puzzleTag} 剩余:{snap.remaining_sec:F1}s | 角色:{pCount} 泡泡:{bCount} 机关:{tCount} 波次:{snap.wave}{bossLine} | WASD走位 Space放泡 E铜针 F踢泡 G推箱";
+                battleHudText.text = $"{modeZh}{duelTag}{diffTag}{puzzleTag} · 剩余 {snap.remaining_sec:F1}s · 角色 {pCount} · 泡泡 {bCount} · 波次 {snap.wave}{bossLine}";
             }
             if (snap.phase == "finished" && settlementPanel != null && !settlementPanel.activeSelf)
             {
@@ -737,11 +817,13 @@ namespace Linghu.Gameplay
                 focusNavigator?.SetModalOverlay(hudCanvasGroup, btnSettlementClose);
                 audioController?.DuckBgm(1.6f, 0.30f);
 
-                string crestKey = snap.winner_team == 1 ? "ui/results/victory.png"
+                string crestKey = snap.winner_team == 1 ? "ui/spring-festival-v2/results/victory.png"
+                    : (snap.winner_team == 2 ? "ui/spring-festival-v2/results/defeat.png" : "ui/spring-festival-v2/results/draw.png");
+                string fallbackCrest = snap.winner_team == 1 ? "ui/results/victory.png"
                     : (snap.winner_team == 2 ? "ui/results/defeat.png" : "ui/results/draw.png");
                 if (settlementCrestImage != null && artRegistry != null)
                 {
-                    var crest = artRegistry.GetSprite(crestKey);
+                    var crest = artRegistry.GetSprite(crestKey) ?? artRegistry.GetSprite(fallbackCrest);
                     if (crest != null) settlementCrestImage.sprite = crest;
                 }
                 if (settlementText != null)

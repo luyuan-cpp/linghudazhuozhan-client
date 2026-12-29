@@ -40,6 +40,7 @@ namespace Linghu.Gameplay
         private bool _arenaVisible;
         private float _animTime;
         private Material _sharedSpriteMat;
+        private Material _crispForegroundMat;
 
         private BattleSnapshotDto _latestSnap;
         private bool _hasSnap;
@@ -69,6 +70,11 @@ namespace Linghu.Gameplay
         private float _shakePhase;
 
         private Sprite _floorSprite;
+        private Sprite _arenaMasterSprite;
+        private Sprite _courtyardBackdropSprite;
+        private Sprite _shadowSprite;
+        private SpriteRenderer _courtyardBackdropRenderer;
+        private SpriteRenderer _arenaMasterRenderer;
         private Sprite _wallSprite;
         private Sprite _crateSprite;
         private Sprite _bunSprite;
@@ -130,11 +136,67 @@ namespace Linghu.Gameplay
 
         private void Awake()
         {
-            _sharedSpriteMat = new Material(Shader.Find("Sprites/Default"));
+            EnsureResources();
+        }
+
+        private void EnsureResources()
+        {
+            // Keep background/shadow sprites on native Sprites-Default; use Xuanming Crisp2DSprite supersampling shader for foreground gameplay art.
+            _sharedSpriteMat = null;
+            if (_crispForegroundMat == null)
+            {
+                var sh = Shader.Find("Linghu/Crisp2DSprite");
+                if (sh != null)
+                {
+                    _crispForegroundMat = new Material(sh) { hideFlags = HideFlags.DontSave };
+                    _crispForegroundMat.SetFloat("_ForegroundSaturation", 1.07f);
+                    _crispForegroundMat.SetFloat("_ForegroundContrast", 1.05f);
+                    _crispForegroundMat.SetFloat("_ForegroundBrightness", 1.02f);
+                }
+            }
+            if (_shadowSprite == null)
+                _shadowSprite = CreateSoftShadowSprite();
+        }
+
+        private static Sprite CreateSoftShadowSprite()
+        {
+            const int w = 64;
+            const int h = 32;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            tex.wrapMode = TextureWrapMode.Clamp;
+            tex.filterMode = FilterMode.Bilinear;
+            var pixels = new Color[w * h];
+            for (int y = 0; y < h; y++)
+            {
+                float ny = (y + 0.5f) / h * 2f - 1f;
+                for (int x = 0; x < w; x++)
+                {
+                    float nx = (x + 0.5f) / w * 2f - 1f;
+                    float r2 = nx * nx + ny * ny;
+                    float a = r2 >= 1f ? 0f : Mathf.Pow(1f - r2, 1.9f) * 0.34f;
+                    // Xuanming 2d-map-linear-camera-and-motion-clarity §6: warm-brown soft grounded contact micro-shadow (never cold cyan-black)
+                    pixels[y * w + x] = new Color(0.24f, 0.16f, 0.10f, a);
+                }
+            }
+            tex.SetPixels(pixels);
+            tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(0.5f, 0.5f), 64f);
+        }
+
+        private void DrawGroundShadow(float gx, float gy, float widthTiles, float yOffsetTiles = 0.36f, float alpha = 1f)
+        {
+            if (_shadowSprite == null) return;
+            var sh = RentDynamic(useCrispForeground: false);
+            sh.sprite = _shadowSprite;
+            sh.transform.position = GridToWorld(gx, gy + yOffsetTiles);
+            sh.transform.localScale = new Vector3(widthTiles, widthTiles, 1f);
+            sh.color = new Color(1f, 1f, 1f, alpha);
+            sh.sortingOrder = SortOrderForY(gy, -3);
         }
 
         public void Initialize(LinghuArtRegistry registry, Camera cam)
         {
+            EnsureResources();
             artRegistry = registry;
             arenaCamera = cam;
             CacheCoreSprites();
@@ -181,6 +243,9 @@ namespace Linghu.Gameplay
         {
             if (artRegistry == null) return;
             _floorSprite = artRegistry.GetSprite("maps/town/pieces/3002-pavement-light.png");
+            _arenaMasterSprite = artRegistry.GetSprite("ui/spring-festival-v1/arena/master-v1.png");
+            _courtyardBackdropSprite = artRegistry.GetSprite("ui/spring-festival-v1/courtyard/master-v1.png")
+                ?? artRegistry.GetSprite("ui/spring-festival-v6/lobby_room_bg_spring.png");
             _wallSprite = artRegistry.GetSprite("maps/desert/pieces/1004-cloud-stone-block.png");
             _crateSprite = artRegistry.GetSprite("maps/pig/pieces/9012-wooden-crate-v3.png");
             _bunSprite = artRegistry.GetSprite("runtime/battle-props-20261112/bun.png");
@@ -204,25 +269,57 @@ namespace Linghu.Gameplay
 
             UpdateCameraFraming(0f);
 
-            for (int y = 0; y < GridH; y++)
+            // Layer 1: Softly desaturated sunlit Daoist courtyard surround (eliminates flat dark-green void)
+            if (_courtyardBackdropSprite != null)
             {
-                for (int x = 0; x < GridW; x++)
-                {
-                    Vector3 pos = GridToWorld(x + 0.5f, y + 0.5f);
-                    var fl = CreateRenderer($"Floor_{x}_{y}", _boardRoot);
-                    fl.sprite = _floorSprite;
-                    fl.transform.position = pos;
-                    FitSpriteToTile(fl, 1.02f);
-                    fl.sortingOrder = -200;
+                _courtyardBackdropRenderer = CreateRenderer("CourtyardOuterBackdrop", _boardRoot);
+                _courtyardBackdropRenderer.sprite = _courtyardBackdropSprite;
+                _courtyardBackdropRenderer.transform.position = new Vector3(GridW * 0.5f, GridH * 0.5f + 0.35f, 0f);
+                Vector2 bsz = _courtyardBackdropSprite.bounds.size;
+                float coverScale = Mathf.Max(31f / Mathf.Max(0.01f, bsz.x), 18f / Mathf.Max(0.01f, bsz.y));
+                _courtyardBackdropRenderer.transform.localScale = new Vector3(coverScale, coverScale, 1f);
+                _courtyardBackdropRenderer.color = new Color(0.68f, 0.72f, 0.70f, 1f);
+                _courtyardBackdropRenderer.sortingOrder = -300;
+            }
 
-                    bool isBorderWall = x == 0 || y == 0 || x == GridW - 1 || y == GridH - 1;
-                    if (isBorderWall)
+            // Layer 2: Hand-painted Spring Festival Daoist gourd stone arena floor (matches preview art 1:1!)
+            if (_arenaMasterSprite != null)
+            {
+                _arenaMasterRenderer = CreateRenderer("ArenaMasterBoard", _boardRoot);
+                _arenaMasterRenderer.sprite = _arenaMasterSprite;
+                _arenaMasterRenderer.transform.position = new Vector3(GridW * 0.5f, GridH * 0.5f, 0f);
+                Vector2 msz = _arenaMasterSprite.bounds.size;
+                // Align hand-painted ornate crimson-gold & plum-blossom frame strictly with the unplayable 15x13 perimeter (x=0,14 / y=0,12)
+                // so all 4 corner heroes (1.5,1.5)..(13.5,11.5) stand 100% cleanly on the inner stone courtyard tiles!
+                _arenaMasterRenderer.transform.localScale = new Vector3(
+                    (GridW + 1.05f) / Mathf.Max(0.01f, msz.x),
+                    (GridH + 0.72f) / Mathf.Max(0.01f, msz.y),
+                    1f);
+                _arenaMasterRenderer.color = new Color(0.96f, 0.95f, 0.93f, 1f);
+                _arenaMasterRenderer.sortingOrder = -200;
+            }
+            else
+            {
+                for (int y = 0; y < GridH; y++)
+                {
+                    for (int x = 0; x < GridW; x++)
                     {
-                        var wl = CreateRenderer($"Wall_{x}_{y}", _boardRoot);
-                        wl.sprite = _wallSprite;
-                        wl.transform.position = pos;
-                        FitSpriteToTile(wl, 1.04f);
-                        wl.sortingOrder = SortOrderForY(y + 0.5f, 0);
+                        Vector3 pos = GridToWorld(x + 0.5f, y + 0.5f);
+                        var fl = CreateRenderer($"Floor_{x}_{y}", _boardRoot);
+                        fl.sprite = _floorSprite;
+                        fl.transform.position = pos;
+                        FitSpriteToTile(fl, 1.02f);
+                        fl.sortingOrder = -200;
+
+                        bool isBorderWall = x == 0 || y == 0 || x == GridW - 1 || y == GridH - 1;
+                        if (isBorderWall)
+                        {
+                            var wl = CreateRenderer($"Wall_{x}_{y}", _boardRoot);
+                            wl.sprite = _wallSprite;
+                            wl.transform.position = pos;
+                            FitSpriteToTile(wl, 0.96f);
+                            wl.sortingOrder = SortOrderForY(y + 0.5f, 0);
+                        }
                     }
                 }
             }
@@ -233,10 +330,10 @@ namespace Linghu.Gameplay
             if (arenaCamera == null) return;
             arenaCamera.orthographic = true;
             float aspect = Mathf.Max(0.6f, arenaCamera.aspect);
-            // Guarantee full 15x13 grid remains visible across 4:3, 16:9, and ultrawide screens.
-            arenaCamera.orthographicSize = Mathf.Max(7.4f, (GridW * 0.55f) / aspect);
+            // Frame 15x13 arena squarely in the open window below TopHudBar+CalloutBanner and between left/right touch HUD clusters!
+            arenaCamera.orthographicSize = Mathf.Max(8.98f, (GridW * 0.62f) / aspect);
 
-            Vector3 basePos = new Vector3(GridW * 0.5f, GridH * 0.5f, -10f);
+            Vector3 basePos = new Vector3(GridW * 0.5f, GridH * 0.5f + 1.05f, -10f);
             if (_trauma > 0f && !reduceCameraShake)
             {
                 _trauma = Mathf.Max(0f, _trauma - realDt * 1.45f);
@@ -257,7 +354,7 @@ namespace Linghu.Gameplay
             return sr;
         }
 
-        private SpriteRenderer RentDynamic()
+        private SpriteRenderer RentDynamic(bool useCrispForeground = true)
         {
             if (_poolCursor >= _dynamicPool.Count)
             {
@@ -267,6 +364,10 @@ namespace Linghu.Gameplay
             var item = _dynamicPool[_poolCursor++];
             item.gameObject.SetActive(true);
             item.color = Color.white;
+            if (useCrispForeground && _crispForegroundMat != null)
+                item.sharedMaterial = _crispForegroundMat;
+            else
+                item.sharedMaterial = null;
             return item;
         }
 
@@ -648,6 +749,21 @@ namespace Linghu.Gameplay
                     arenaCamera.backgroundColor = new Color(0.14f, 0.24f, 0.20f, 1f);
             }
 
+            if (_courtyardBackdropRenderer != null)
+            {
+                _courtyardBackdropRenderer.color = competitiveClarityMode
+                    ? new Color(0.42f, 0.48f, 0.45f, 1f)
+                    : (!string.IsNullOrEmpty(snap.team_resonance_skin)
+                        ? new Color(0.76f, 0.72f, 0.68f, 1f)
+                        : new Color(0.68f, 0.72f, 0.70f, 1f));
+            }
+            if (_arenaMasterRenderer != null)
+            {
+                _arenaMasterRenderer.color = competitiveClarityMode
+                    ? new Color(0.84f, 0.85f, 0.84f, 1f)
+                    : new Color(0.94f, 0.93f, 0.91f, 1f);
+            }
+
             // Authoritative inner walls (supports custom workshop_puzzle layouts; falls back to classic pillars)
             if (snap.mode == "workshop_puzzle" || (snap.walls != null && snap.walls.Length > 0))
             {
@@ -656,6 +772,7 @@ namespace Linghu.Gameplay
                     foreach (var w in snap.walls)
                     {
                         if (w.x <= 0 || w.y <= 0 || w.x >= GridW - 1 || w.y >= GridH - 1) continue;
+                        DrawGroundShadow(w.x + 0.5f, w.y + 0.5f, 1.02f, 0.34f, 0.85f);
                         var sr = RentDynamic();
                         sr.sprite = _wallSprite;
                         sr.transform.position = GridToWorld(w.x + 0.5f, w.y + 0.5f);
@@ -670,6 +787,7 @@ namespace Linghu.Gameplay
                 {
                     for (int x = 2; x < GridW - 1; x += 2)
                     {
+                        DrawGroundShadow(x + 0.5f, y + 0.5f, 1.02f, 0.34f, 0.85f);
                         var sr = RentDynamic();
                         sr.sprite = _wallSprite;
                         sr.transform.position = GridToWorld(x + 0.5f, y + 0.5f);
@@ -711,6 +829,7 @@ namespace Linghu.Gameplay
             {
                 foreach (var c in snap.crates)
                 {
+                    DrawGroundShadow(c.grid_x + 0.5f, c.grid_y + 0.5f, 0.98f, 0.34f, 0.85f);
                     var sr = RentDynamic();
                     sr.sprite = _crateSprite;
                     sr.transform.position = GridToWorld(c.grid_x + 0.5f, c.grid_y + 0.5f);
@@ -724,6 +843,7 @@ namespace Linghu.Gameplay
                 float bob = Mathf.Sin(_animTime * 5f) * 0.06f;
                 foreach (var pk in snap.pickups)
                 {
+                    DrawGroundShadow(pk.grid_x + 0.5f, pk.grid_y + 0.5f, 0.72f, 0.34f, 0.7f);
                     var sr = RentDynamic();
                     sr.sprite = ResolvePickupSprite(pk.kind);
                     sr.transform.position = GridToWorld(pk.grid_x + 0.5f, pk.grid_y + 0.5f) + new Vector3(0f, bob, 0f);
@@ -737,10 +857,11 @@ namespace Linghu.Gameplay
                 foreach (var b in snap.bubbles)
                 {
                     Vector2 bp = SmoothPos(_interpBubbles, b.id, b.x, b.y, dt);
+                    DrawGroundShadow(bp.x, bp.y, 0.84f, 0.32f, 0.85f);
                     int frame = Mathf.FloorToInt(_animTime * 6f + b.id) % 3;
                     var sr = RentDynamic();
                     sr.sprite = ResolveBubbleSprite(b.skin_id, frame);
-                    float pulse = 0.88f + 0.08f * Mathf.Sin(_animTime * 8f + b.id);
+                    float pulse = 1.04f + 0.08f * Mathf.Sin(_animTime * 8f + b.id);
                     sr.transform.position = GridToWorld(bp.x, bp.y);
                     FitSpriteToTile(sr, pulse);
                     sr.sortingOrder = SortOrderForY(bp.y, 4);
@@ -840,10 +961,13 @@ namespace Linghu.Gameplay
                     Vector2 pp = (_predictionEnabled && _hasPred && p.user_id == _localUserId && p.state == "alive")
                         ? _predPos
                         : SmoothPos(_interpPlayers, p.user_id, p.x, p.y, dt);
+                    if (p.state != "dead")
+                        DrawGroundShadow(pp.x, pp.y, 1.06f, 0.36f, 1.0f);
                     var sr = RentDynamic();
                     sr.sprite = ResolveHeroSprite(p);
-                    sr.transform.position = GridToWorld(pp.x, pp.y);
-                    FitSpriteToTile(sr, 1.15f);
+                    // Calibrate hero height against crates/pillars (256x256 portrait sprites have ~28% transparent margin)
+                    sr.transform.position = GridToWorld(pp.x, pp.y - 0.16f);
+                    FitSpriteToTile(sr, 1.62f);
                     if (_playerPopTimer.TryGetValue(p.user_id, out float popLeft) && popLeft > 0f)
                     {
                         float nextPop = popLeft - dt;
