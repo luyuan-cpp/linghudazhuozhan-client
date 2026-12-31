@@ -621,11 +621,40 @@ namespace Linghu.Gameplay
             }
         }
 
+        private bool _loggingIn;
         public void OnClickLogin()
         {
-            var ticket = _platform.AcquireLoginTicket("linghu_player_01", _heroNames[_heroIndex]);
-            var req = new LoginReqDto { user_id = ticket.userId, nickname = ticket.nickname, platform = ticket.platformId };
-            StartCoroutine(networkClient.PostJson<LoginReqDto, LoginRespDto>("/api/v1/auth/login", req, (ok, resp, err) =>
+            if (!_loggingIn) StartCoroutine(LoginAsync());
+        }
+
+        private IEnumerator LoginAsync()
+        {
+            _loggingIn = true;
+            try
+            {
+                var channel = _platform.Capabilities.channelName;
+                if ((channel == "minigame_wechat" || channel == "minigame_douyin") &&
+                    !networkClient.PlatformBaseUrl.StartsWith("https://", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    SetStatus("渠道登录需要安全连接");
+                    yield break;
+                }
+                PlatformAuthTicket ticket = default;
+                yield return _platform.Login("linghu_player_01", _heroNames[_heroIndex], result => ticket = result);
+                if (string.IsNullOrWhiteSpace(ticket.token))
+                {
+                    SetStatus("未取得登录凭证，请重试");
+                    yield break;
+                }
+                yield return SendLogin(ticket);
+            }
+            finally { _loggingIn = false; }
+        }
+
+        private IEnumerator SendLogin(PlatformAuthTicket ticket)
+        {
+            var req = new LoginReqDto { user_id = ticket.userId, nickname = ticket.nickname, platform = ticket.platformId, channel_ticket = ticket.token };
+            yield return networkClient.PostJson<LoginReqDto, LoginRespDto>("/api/v1/auth/login", req, (ok, resp, err) =>
             {
                 if (!ok || !resp.ok)
                 {
@@ -644,7 +673,7 @@ namespace Linghu.Gameplay
                 {
                     if (cok) _catalog = cat;
                 }));
-            }));
+            });
         }
 
         public void OnClickCreateAndStart(string mode, string affix)

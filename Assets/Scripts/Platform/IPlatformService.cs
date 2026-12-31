@@ -43,6 +43,7 @@ namespace Linghu.Platform
     {
         PlatformCapabilities Capabilities { get; }
         PlatformAuthTicket AcquireLoginTicket(string fallbackUserId, string fallbackNickname);
+        System.Collections.IEnumerator Login(string userId, string nickname, Action<PlatformAuthTicket> done);
         bool ShareFriendRoomInvite(string roomId, string modeName);
         bool RequestFairPurchase(string skuOrItemId, int expectedJadePrice, int combatBonus, bool isGacha, out string receiptId, out string error);
         bool RequestVoluntaryRewardedAd(bool ownsPermanentAdFreeCard, out bool skippedViaAdFreeCard, out string status);

@@ -1,4 +1,30 @@
 mergeInto(LibraryManager.library, {
+  LinghuLogin_Begin: function (channelPtr) {
+    var request = { code: null };
+    Module['lhLogin'] = request;
+    var channel = UTF8ToString(channelPtr);
+    function finish(value) {
+      if (request.code === null && Module['lhLogin'] === request) request.code = value;
+    }
+    try {
+      var sdk = channel === 'minigame_wechat' ? wx : tt;
+      sdk.login({
+        success: function (res) { finish(res && typeof res.code === 'string' ? res.code : ''); },
+        fail: function () { finish(''); }
+      });
+    } catch (_) { finish(''); }
+  },
+
+  LinghuLogin_Poll: function () {
+    var request = Module['lhLogin'];
+    if (!request || request.code === null) return 0;
+    Module['lhLogin'] = null;
+    var size = lengthBytesUTF8(request.code) + 1;
+    var ptr = _malloc(size);
+    stringToUTF8(request.code, ptr, size);
+    return ptr;
+  },
+
   LinghuWS_DetectRuntime: function () {
     var runtime = "webgl_standard";
     if (typeof wx !== "undefined" && wx.connectSocket) runtime = "minigame_wechat";

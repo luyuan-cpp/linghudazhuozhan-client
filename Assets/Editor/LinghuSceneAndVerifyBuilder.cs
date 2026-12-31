@@ -913,6 +913,14 @@ namespace Linghu.Editor
             // =========================================================================
             var appGo = new GameObject("LinghuGameApp");
             var net = appGo.AddComponent<LinghuNetworkClient>();
+            string origin = Environment.GetEnvironmentVariable("LH_CLIENT_API_ORIGIN");
+            if (!string.IsNullOrWhiteSpace(origin))
+            {
+                if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri) || uri.Scheme != "https" ||
+                    uri.UserInfo != "" || uri.PathAndQuery != "/" || uri.Fragment != "")
+                    throw new InvalidOperationException("LH_CLIENT_API_ORIGIN must be an HTTPS origin.");
+                net.PlatformBaseUrl = uri.GetLeftPart(UriPartial.Authority);
+            }
             var inp = appGo.AddComponent<LinghuUnifiedInputController>();
             var focus = appGo.AddComponent<LinghuUiFocusNavigator>();
             var loader = appGo.AddComponent<LinghuRemoteAssetLoader>();

@@ -154,6 +154,7 @@ namespace Linghu.Network
     [Serializable]
     public struct LoginReqDto
     {
+        public string channel_ticket;
         public string user_id;
         public string nickname;
         public string platform;

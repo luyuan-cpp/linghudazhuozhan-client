@@ -49,6 +49,12 @@ namespace Linghu.Platform
             };
         }
 
+        public virtual System.Collections.IEnumerator Login(string userId, string nickname, Action<PlatformAuthTicket> done)
+        {
+            done(AcquireLoginTicket(userId, nickname));
+            yield break;
+        }
+
         public virtual bool ShareFriendRoomInvite(string roomId, string modeName)
         {
             if (string.IsNullOrWhiteSpace(roomId)) return false;
@@ -159,8 +165,32 @@ namespace Linghu.Platform
 #if UNITY_WEBGL && !UNITY_EDITOR
         [DllImport("__Internal")]
         private static extern string LinghuWS_DetectRuntime();
+        [DllImport("__Internal")] private static extern void LinghuLogin_Begin(string channel);
+        [DllImport("__Internal")] private static extern string LinghuLogin_Poll();
 #endif
         private readonly string _detectedChannel;
+
+        public override System.Collections.IEnumerator Login(string userId, string nickname, Action<PlatformAuthTicket> done)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (_detectedChannel == "minigame_wechat" || _detectedChannel == "minigame_douyin")
+            {
+                LinghuLogin_Begin(_detectedChannel);
+                float deadline = Time.realtimeSinceStartup + 12f;
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    yield return null;
+                    var code = LinghuLogin_Poll();
+                    if (code == null) continue;
+                    done(new PlatformAuthTicket { platformId = _detectedChannel, token = code, nickname = nickname });
+                    yield break;
+                }
+                done(default);
+                yield break;
+            }
+#endif
+            yield return base.Login(userId, nickname, done);
+        }
 
         public WebGlMiniGamePlatformService()
         {
