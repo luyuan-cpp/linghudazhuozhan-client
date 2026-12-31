@@ -783,6 +783,11 @@ namespace Linghu.Editor
                 registry.GetSprite("ui/spring-network-states-v1/online.png"), true);
             var hudText = CreateExactText("BattleHudText", topBarRt, hudLayout.rects["hudTextInTopBar"],
                 "经典竞技 · 剩余 180.0s · 角色 4 · 泡泡 0 · 波次 1", LinghuUiTextRole.BannerCreamJade, 28);
+            // Fit the additional boss name, HP and telegraph inside the existing top bar.
+            hudText.enableAutoSizing = true;
+            hudText.fontSizeMax = 28;
+            hudText.fontSizeMin = 20;
+            hudText.overflowMode = TextOverflowModes.Ellipsis;
             var btnBack = CreateExactButton("BtnBackToLobby", topBarRt, hudLayout.rects["btnBackInTopBar"],
                 registry.GetSprite("ui/commercial-1to1/battle_hud/btn_back.png"), "返回大厅", LinghuUiTextRole.PrimaryCreamRed, 28);
 
