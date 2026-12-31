@@ -204,9 +204,12 @@ namespace Linghu.Editor
                 if (app.featureModalPanel != null) app.featureModalPanel.SetActive(false);
                 if (app.redlineBannerText != null)
                     app.redlineBannerText.text = "不肝·不氪·不像上班·随时玩 ｜ 零数值外观直购 ｜ 通行证永不过期";
-                if (app.statusText != null)
-                    app.statusText.text = "灵葫堂就绪 · 当前主角：关羽 · 糖泡：春雷灯笼(1189)";
+                app.ShowLobbyHint();
                 Capture("01_lobby_1920x1080.png", renderWorld: false);
+                if (app.statusText == null || app.statusText.isTextOverflowing ||
+                    app.statusText.preferredWidth > app.statusText.rectTransform.rect.width)
+                    throw new InvalidOperationException("Lobby hint exceeds its approved status slot.");
+                checks.Add("PASS: runtime lobby hint fits status slot");
                 checks.Add("PASS: 01_lobby_1920x1080.png");
 
                 // 2) Live Battle Arena + 1:1 Battle HUD 1920x1080
@@ -241,14 +244,7 @@ namespace Linghu.Editor
                 app.lobbyPanel.SetActive(true);
                 app.battleHudPanel.SetActive(false);
                 app.settlementPanel.SetActive(false);
-                app.OpenFeatureModal(
-                    "零数值奇珍阁",
-                    "纯外观直购 · 0数值加成 · 无概率抽卡 · 缺件享85折",
-                    "春雷灯笼糖泡 (1189)",
-                    "【春雷灯笼糖泡】纯外观特效，售价 120 玉璧，0 战斗属性加成。\n\n• 严守良心商业化红线：不卖属性、不开盲盒抽卡\n• 支持好友赠礼、1 小时免费试穿与穿搭码一键抄作业\n• 幂等票据保护，断线不重复扣费",
-                    "effects/bubbles/skins/1189/00.png",
-                    "立即直购",
-                    null);
+                app.ShowBubbleOffer(false, null);
                 Capture("04_feature_modal_1920x1080.png", renderWorld: false);
                 checks.Add("PASS: 04_feature_modal_1920x1080.png");
                 app.CloseFeatureModal();

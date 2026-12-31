@@ -658,7 +658,8 @@ namespace Linghu.Editor
             var redlineText = CreateExactText("RedlineBanner", lobbyShellRt, lobbyLayout.rects["redlineText"],
                 "不肝·不氪·不像上班·随时玩 ｜ 零数值外观直购 ｜ 通行证永不过期", LinghuUiTextRole.BannerCreamJade, 28);
             var statusText = CreateExactText("StatusText", lobbyShellRt, lobbyLayout.rects["statusText"],
-                "灵葫堂就绪 · 当前主角：关羽 · 糖泡：春雷灯笼(1189)", LinghuUiTextRole.StatusInk, 24);
+                "", LinghuUiTextRole.StatusInk, 24);
+            statusText.overflowMode = TextOverflowModes.Ellipsis;
 
             // Real 4 playable heroes (关羽/林冲/孙悟空/赵云) mounted cleanly inside the 4 carved golden frames with direct click targets & WenKai captions
             string[] realHeroKeys =

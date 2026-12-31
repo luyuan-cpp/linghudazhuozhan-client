@@ -150,7 +150,12 @@ namespace Linghu.Gameplay
             SetNetStateBadge("online");
             ShowLobby();
             SetRedlineBanner("不肝·不氪·不像上班·随时玩 | 0数值外观直购 | 通行证永不过期 | 1-4人随时开黑");
-            SetStatus($"当前底座：{_platform.Capabilities.channelName} | 角色：{_heroNames[_heroIndex]} | 糖泡：{_skinNames[_skinIndex]}（可直接点「离线演武」或「登录灵葫堂」）");
+            ShowLobbyHint();
+        }
+
+        public void ShowLobbyHint()
+        {
+            SetStatus($"{_heroNames[_heroIndex]} · {_skinNames[_skinIndex]} · 选「离线演武」直接开局");
         }
 
         private void Update()
@@ -495,7 +500,7 @@ namespace Linghu.Gameplay
         public void OnClickCycleBotDifficulty()
         {
             _botDifficultyIndex = (_botDifficultyIndex + 1) % _botDifficulties.Length;
-            SetStatus($"已切换拟人演武AI档位：【{_botDifficultyNames[_botDifficultyIndex]}】（0数值差异，仅调反应节奏与连环预判深度）");
+            SetStatus($"演武难度 · {_botDifficultyNames[_botDifficultyIndex]} · 只改变反应和预判");
         }
 
         private void OnClickSwitchHero() => SelectHero((_heroIndex + 1) % _heroes.Length);
@@ -505,7 +510,7 @@ namespace Linghu.Gameplay
             _heroIndex = Mathf.Clamp(idx, 0, _heroes.Length - 1);
             UpdateSelectionHighlights();
             SyncProfileLoadoutIfLoggedIn();
-            SetStatus($"已切换经典主角：{_heroNames[_heroIndex]}（全员基础战斗数值完全一致，0-P2W）");
+            SetStatus($"已选{_heroNames[_heroIndex]} · 全员基础属性相同");
         }
 
         private void OnClickSwitchBubbleSkin() => SelectBubbleSkin((_skinIndex + 1) % _skins.Length);
@@ -624,7 +629,7 @@ namespace Linghu.Gameplay
             {
                 if (!ok || !resp.ok)
                 {
-                    SetStatus("联机服未启动（可点「离线演武」单机试玩，或先运行 tools/dev_stack.ps1）：" + err);
+                    SetStatus("暂时连不上灵葫堂，请重试或选择「离线演武」");
                     return;
                 }
                 networkClient.AuthToken = resp.token;
@@ -701,6 +706,11 @@ namespace Linghu.Gameplay
                 return;
             }
             System.Action action = tried ? OnClickBuyCosmeticBubble : RequestBubbleTrial;
+            ShowBubbleOffer(tried, action);
+        }
+
+        public void ShowBubbleOffer(bool tried, System.Action action)
+        {
             OpenFeatureModal("零数值奇珍阁", "纯外观 · 不改变威力和泡数", "春雷灯笼糖泡",
                 tried ? "消耗 120 玉璧永久收藏春雷灯笼糖泡。" : "下一场联机对局免费试用，结算后自动收回。\n不扣玉璧，不会自动购买。",
                 "effects/bubbles/skins/1189/00.png", tried ? "120 玉璧收藏" : "免费试用一局", action);

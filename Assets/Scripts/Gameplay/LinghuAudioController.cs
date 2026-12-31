@@ -18,6 +18,7 @@ namespace Linghu.Gameplay
         [Range(0f, 1f)] public float uiVolume = 0.85f;
 
         private AudioSource _bgmSource;
+        private AudioClip _pendingBgm;
         private AudioSource _uiSource;
         private AudioSource[] _sfxPool;
         private int _sfxCursor;
@@ -54,6 +55,7 @@ namespace Linghu.Gameplay
 
         private void Update()
         {
+            if (_pendingBgm != null) TryStartBgm();
             if (_duckTimer > 0f)
             {
                 _duckTimer -= Time.unscaledDeltaTime;
@@ -121,8 +123,30 @@ namespace Linghu.Gameplay
             if (artRegistry == null || _bgmSource == null || _currentBgmKey == key) return;
             var clip = artRegistry.GetAudio(key);
             if (clip == null) return;
+            // WebGL decodes audio asynchronously. Only the newest scene may start music.
             _currentBgmKey = key;
-            _bgmSource.clip = clip;
+            _pendingBgm = clip;
+            if (clip.loadState == AudioDataLoadState.Unloaded && !clip.LoadAudioData())
+            {
+                _pendingBgm = null;
+                _currentBgmKey = "";
+                return;
+            }
+            TryStartBgm();
+        }
+
+        private void TryStartBgm()
+        {
+            var state = _pendingBgm.loadState;
+            if (state == AudioDataLoadState.Failed)
+            {
+                _pendingBgm = null;
+                _currentBgmKey = "";
+                return;
+            }
+            if (state != AudioDataLoadState.Loaded) return;
+            _bgmSource.clip = _pendingBgm;
+            _pendingBgm = null;
             ApplyBusVolumes();
             _bgmSource.Play();
         }
