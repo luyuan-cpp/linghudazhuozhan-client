@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>灵葫大作战 · 灵葫镇</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Town;src:url('town.woff') format('woff');font-display:swap}
+*{box-sizing:border-box}body{margin:0;height:100dvh;display:grid;place-items:center;background:#122c2a;color:#ffefcf;
+padding:max(env(safe-area-inset-top),env(safe-area-inset-bottom)) max(env(safe-area-inset-left),env(safe-area-inset-right));overflow:hidden}
+#game{width:min(100%,177.7778dvh);height:auto;aspect-ratio:16/9;touch-action:none;outline:0}
+#engine{position:absolute;z-index:-1;width:8px;height:8px}#status{position:absolute;font:24px Town,serif}
+</style>
+<canvas id="engine" width="8" height="8" aria-hidden="true"></canvas>
+<canvas id="game" width="1920" height="1080" tabindex="0" aria-label="灵葫大作战。方向键移动，空格放泡，回车选择，Esc 返回"></canvas>
+<div id="status" role="status">正在进入灵葫镇…</div>
+<script src="Build/Town.loader.js"></script>
+<script type="module">
+import {start} from './town.js';
+const status=document.querySelector('#status');
+try {
+  const ready=await start();
+  await createUnityInstance(document.querySelector('#engine'),{
+    dataUrl:'Build/Town.data.br',frameworkUrl:'Build/Town.framework.js.br',codeUrl:'Build/Town.wasm.br',
+    companyName:'Linghu',productName:'LinghuDazhuozhan',productVersion:'1',devicePixelRatio:1,
+    matchWebGLToCanvasSize:false
+  }, p=>status.textContent='正在进入灵葫镇  '+Math.round(p*100)+'%');
+  ready();
+  status.remove();
+} catch(e) {
+  console.error(e);
+  status.textContent='加载失败，请检查网络并刷新重试';
+}
+</script>
+</html>
