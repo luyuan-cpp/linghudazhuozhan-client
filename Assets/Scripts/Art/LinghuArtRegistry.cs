@@ -29,9 +29,27 @@ namespace Linghu.Art
         private Dictionary<string, Sprite> _spriteLookup;
         private Dictionary<string, AudioClip> _audioLookup;
 
+        private readonly Dictionary<string, Sprite> _downloaded = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);
+
+        public void Mount(Dictionary<string, Sprite> sprites)
+        {
+            foreach (var pair in sprites) _downloaded.Add(pair.Key, pair.Value);
+        }
+
+        public void ReleasePacks()
+        {
+            foreach (var sprite in _downloaded.Values)
+            {
+                Destroy(sprite.texture);
+                Destroy(sprite);
+            }
+            _downloaded.Clear();
+        }
+
         public Sprite GetSprite(string relativePath)
         {
             if (string.IsNullOrEmpty(relativePath)) return null;
+            if (_downloaded.TryGetValue(relativePath, out var downloaded)) return downloaded;
             if (_spriteLookup == null)
             {
                 _spriteLookup = new Dictionary<string, Sprite>(StringComparer.OrdinalIgnoreCase);

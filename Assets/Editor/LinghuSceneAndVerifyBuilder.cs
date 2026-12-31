@@ -134,6 +134,7 @@ namespace Linghu.Editor
                 return;
             }
             string repoRoot = Path.GetFullPath(Path.Combine(Application.dataPath, "..", ".."));
+            LinghuSplitWeb.Prepare(MainScenePath);
             string outDir = Path.Combine(repoRoot, ".local", "build", "webgl");
             Directory.CreateDirectory(outDir);
             var br = BuildPipeline.BuildPlayer(new BuildPlayerOptions

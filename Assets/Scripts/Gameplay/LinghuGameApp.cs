@@ -126,7 +126,7 @@ namespace Linghu.Gameplay
 
         private void Start()
         {
-            if (arenaView != null) arenaView.Initialize(artRegistry, Camera.main);
+            if (!SplitWeb && arenaView != null) arenaView.Initialize(artRegistry, Camera.main);
             if (audioController != null)
             {
                 audioController.artRegistry = artRegistry;
@@ -381,6 +381,7 @@ namespace Linghu.Gameplay
 
         public void OpenFeatureModal(string title, string subtitle, string caption, string body, string spriteKey, string confirmLabel, System.Action onConfirm)
         {
+            if (RequireIcon(spriteKey, () => OpenFeatureModal(title, subtitle, caption, body, spriteKey, confirmLabel, onConfirm))) return;
             ResetCityRequest();
             if (featureModalPanel == null || btnFeatureModalConfirm == null)
             {
@@ -863,6 +864,7 @@ namespace Linghu.Gameplay
                 SetStatus("残局工坊需先点击「登录灵葫堂」联机挑战（或点「离线演武」直接单机开打）");
                 return;
             }
+            if (RequireBattle("workshop_puzzle", OnClickWorkshopPlay)) return;
             StartCoroutine(networkClient.GetJson<WorkshopListRespDto>("/api/v1/workshop/list", (ok, resp, err) =>
             {
                 if (!ok || !resp.ok || resp.puzzles == null || resp.puzzles.Length == 0)

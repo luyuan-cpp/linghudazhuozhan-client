@@ -55,6 +55,7 @@ namespace Linghu.Gameplay
             if (id == "main" || (id == "desert" && _desertWall != null) || (id == "pig" && _pigCrate != null) ||
                 (id == "exploration" && _explorerSlime != null && _explorerBoss != null))
             {
+                if (RequireBattle(mode, enter)) return true;
                 arenaView?.BindCity(id == "desert" ? _desertWall : null, id == "pig" ? _pigCrate : null);
                 return false;
             }
@@ -178,6 +179,7 @@ namespace Linghu.Gameplay
         private void OnDestroy()
         {
             _cityGate?.Dispose();
+            if (SplitWeb && artRegistry != null) artRegistry.ReleasePacks();
             ReleaseSprite(_desertWall);
             ReleaseSprite(_pigCrate);
             ReleaseExpedition();

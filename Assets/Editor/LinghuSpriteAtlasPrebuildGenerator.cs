@@ -106,10 +106,14 @@ namespace Linghu.Editor
 
             string[] guids = AssetDatabase.FindAssets("t:Sprite", existingFolders);
             var spriteObjs = new List<Object>(guids.Length);
+            // A sprite assigned to an excluded atlas can lose its texture in the player.
+            // In the isolated WebGL project, build both atlases using only the local keys.
+            var local = LinghuSplitWeb.Enabled ? new HashSet<string>(LinghuSplitWeb.ReadPlan().local) : null;
             foreach (string g in guids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(g);
                 if (!IsValidProjectSprite(path)) continue;
+                if (local != null && !local.Contains(path.Substring("Assets/Art/".Length))) continue;
                 var sp = AssetDatabase.LoadAssetAtPath<Sprite>(path);
                 if (sp != null) spriteObjs.Add(sp);
             }
