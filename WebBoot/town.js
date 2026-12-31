@@ -87,7 +87,7 @@ export async function start() {
         try {await net.play(mode,id);}
         catch(e) { if(token===generation) {lobby();status('建房失败，请检查登录和服务连接');} }
       } else {
-        pending=512 | (hero<<11) | (skin<<13) | (mode==='coop_expedition'?1024:mode==='box_push'?32768:0);
+        pending=512 | (id==='desert'?65536:id==='pig'?131072:0) | (hero<<11) | (skin<<13) | (mode==='coop_expedition'?1024:mode==='box_push'?32768:0);
         draw();
       }
     });

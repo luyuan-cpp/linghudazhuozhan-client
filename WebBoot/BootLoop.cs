@@ -24,6 +24,8 @@ public sealed class BootLoop : MonoBehaviour
         if ((input & 512) != 0)
         {
             string mode = (input & 1024) != 0 ? "coop_expedition" : (input & 32768) != 0 ? "box_push" : "classic_pvp";
+            game.MapId = mode == "coop_expedition" ? "exploration" :
+                (input & 65536) != 0 ? "desert" : (input & 131072) != 0 ? "pig" : "spring_town_01";
             game.Start(Heroes[(input >> 11) & 3], Skins[((input >> 13) & 3) % 3], mode,
                 "resonance_spring_wealth_hall", "normal");
             elapsed = .05f;
