@@ -185,11 +185,11 @@ namespace Linghu.Gameplay
             });
             if (btnSwitchHero != null) btnSwitchHero.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSwitchHero(); });
             if (btnSwitchBubbleSkin != null) btnSwitchBubbleSkin.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickSwitchBubbleSkin(); });
-            if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("零数值奇珍阁", "纯外观直购 · 0数值加成 · 无概率抽卡 · 缺件享85折", "春雷灯笼糖泡 (1189)", "【春雷灯笼糖泡】纯外观特效，售价 120 玉璧，0 战斗属性加成。\n\n• 严守良心商业化红线：不卖属性、不开盲盒抽卡\n• 支持好友赠礼、1 小时免费试穿与穿搭码一键抄作业\n• 幂等票据保护，断线不重复扣费", "effects/bubbles/skins/1189/00.png", "立即直购", OnClickBuyCosmeticBubble); });
+            if (btnShopFairBuy != null) btnShopFairBuy.onClick.AddListener(OpenBubbleOffer);
             if (btnAdFreeOrReward != null) btnAdFreeOrReward.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("良心激励与免广卡", "零强制插屏 · 永久免广卡自动秒领 · 绝不打断游玩", "永久免广告卡", "【良心广告承诺】\n• 严禁任何强制插屏广告与误触跳转\n• 激励视频 100% 自愿观看，奖励外观币（0 数值）\n• 持有「永久免广告卡」后一键直接免看秒领，终生有效", "ui/spring-festival-v1/ornaments/lantern.png", "领取激励奖励", OnClickVoluntaryAdReward); });
             if (btnPassClaim != null) btnPassClaim.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("游历手记 · 双卷书架", "永不过期 · 绝不赛季清零 · 4周回归蓄水池", "新春双卷游历手记", "【反「像上班」核心设计】\n• 无每日签到、无定点领体力、无日清一条龙焦虑\n• 双卷永不过期：随时自由切换书卷进度，满点自动顺延\n• 暂时忙碌离开数周，回归自动累积 4 周滚存蓄水池", "ui/spring-festival-v2/results/victory.png", "领取手记奖励", OnClickClaimPass); });
             if (btnSeasonRetro != null) btnSeasonRetro.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("六季轮换与徽章回溯", "全历史徽章永不绝版 · 溢出积分自动补领往期", "六季永恒徽章册", "【绝版焦虑终结机制】\n• 6 大节气主题赛季循环轮换，每期仅需轻松对局即可满点\n• 满点后的溢出积分自动流向你指定的任意往期赛季徽章\n• 所有历史荣誉徽章均可通过正常游玩 100% 免费收集", "ui/spring-mode-badges-v1/classic.png", "查询赛季进度", OnClickSeasonState); });
-            if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("周末杯 · 冠军穿搭橱窗", "0押注纯助威 · 严禁对赌 · 1小时试穿冠军穿搭", "周末杯冠军橱窗", "【轻松观赛与外观共赏】\n• 周末杯支持 0 玉璧免费助威打 call（严禁任何形式对赌押注）\n• 冠军穿搭橱窗自动生成穿搭码 LH1:...，支持 1 小时免费试穿\n• 已有件自动扣除，缺件享 85 折一键抄作业补齐", "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png", "免费助威 / 查看", OnClickWeekendCupAndShowcase); });
+            if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("周末杯 · 冠军穿搭橱窗", "0押注纯助威 · 严禁对赌 · 外观可免费试用一局", "周末杯冠军橱窗", "【轻松观赛与外观共赏】\n• 周末杯支持 0 玉璧免费助威打 call（严禁任何形式对赌押注）\n• 冠军穿搭橱窗自动生成穿搭码 LH1:...，支持 单件免费试用一局\n• 已有件自动扣除，缺件享 85 折一键抄作业补齐", "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png", "免费助威 / 查看", OnClickWeekendCupAndShowcase); });
             if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("15×13 自证残局工坊", "作者亲自打通才可发布 · 零数值益智解谜", "玩家自证残局挑战", "【公平解谜创意工坊】\n• 自由摆放 15×13 格石墙、木箱与限定泡泡数\n• 独创「自证机制」：作者必须通过权威服亲自通关才可自动发布\n• 挑战玩家精选残局零体力消耗，通关可为作者点赞", "ui/spring-mode-badges-v1/push.png", "开局挑战残局", OnClickWorkshopPlay); });
             if (btnFeatureModalCancel != null) btnFeatureModalCancel.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
             if (btnFeatureModalCloseX != null) btnFeatureModalCloseX.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
@@ -373,9 +373,10 @@ namespace Linghu.Gameplay
 
         public void OpenFeatureModal(string title, string subtitle, string caption, string body, string spriteKey, string confirmLabel, System.Action onConfirm)
         {
-            if (featureModalPanel == null)
+            if (featureModalPanel == null || btnFeatureModalConfirm == null)
             {
-                onConfirm?.Invoke();
+                _featureModalAction = null;
+                SetStatus("确认窗口暂不可用，操作已取消");
                 return;
             }
             _featureModalAction = onConfirm;
@@ -672,11 +673,63 @@ namespace Linghu.Gameplay
             }));
         }
 
+        private const string TrialBubble = "bubble_1189";
+        private bool _requestingTrial;
+
+        private void OpenBubbleOffer()
+        {
+            audioController?.PlayUiClick();
+            if (string.IsNullOrEmpty(networkClient?.AuthToken))
+            {
+                SetStatus("登录后可免费试用一局");
+                return;
+            }
+            if (System.Array.IndexOf(_profile.owned_items ?? System.Array.Empty<string>(), TrialBubble) >= 0)
+            {
+                SetStatus("已收藏春雷灯笼糖泡，可在大厅选择");
+                return;
+            }
+            if (_requestingTrial || _profile.single_match_trial_item == TrialBubble)
+            {
+                SetStatus(_requestingTrial ? "正在申请试用" : "下一场联机对局将自动试用春雷灯笼糖泡");
+                return;
+            }
+            bool tried = System.Array.IndexOf(_profile.trial_used_items ?? System.Array.Empty<string>(), TrialBubble) >= 0;
+            if (!tried && !string.IsNullOrEmpty(_profile.single_match_trial_item))
+            {
+                SetStatus("已有待试用外观，开局体验后再来吧");
+                return;
+            }
+            System.Action action = tried ? OnClickBuyCosmeticBubble : RequestBubbleTrial;
+            OpenFeatureModal("零数值奇珍阁", "纯外观 · 不改变威力和泡数", "春雷灯笼糖泡",
+                tried ? "消耗 120 玉璧永久收藏春雷灯笼糖泡。" : "下一场联机对局免费试用，结算后自动收回。\n不扣玉璧，不会自动购买。",
+                "effects/bubbles/skins/1189/00.png", tried ? "120 玉璧收藏" : "免费试用一局", action);
+        }
+
+        private void RequestBubbleTrial()
+        {
+            if (_requestingTrial) return;
+            _requestingTrial = true;
+            var req = new WardrobeTrialReqDto { item_id = TrialBubble };
+            StartCoroutine(networkClient.PostJson<WardrobeTrialReqDto, WardrobeTrialRespDto>(
+                "/api/v1/wardrobe/trial", req, (ok, resp, err) =>
+                {
+                    _requestingTrial = false;
+                    if (!ok || !resp.ok || resp.permanent_granted || resp.profile.single_match_trial_item != TrialBubble)
+                    {
+                        SetStatus("试用未生效，请重新登录查看外观状态 " + err);
+                        return;
+                    }
+                    _profile = resp.profile;
+                    SetStatus("下一场联机对局将自动试用春雷灯笼糖泡");
+                }));
+        }
+
         public void OnClickBuyCosmeticBubble()
         {
             var sample = new ShopItemDto
             {
-                item_id = "bubble_1189",
+                item_id = TrialBubble,
                 name = "春雷灯笼糖泡",
                 price_jade = 120,
                 combat_bonus = 0,
@@ -737,7 +790,7 @@ namespace Linghu.Gameplay
                 if (!ok || !resp.ok) { SetStatus("周末杯提示（需联机服运行）：" + err); return; }
                 if (!LinghuFairPlayGuard.ValidateCupPrediction(0, !resp.zero_gambling, out string reason)) { SetStatus(reason); return; }
                 string champHint = (resp.champions != null && resp.champions.Length > 0)
-                    ? $" | 冠军橱窗：{resp.champions[0].nickname}（可1h试穿或85折抄穿搭）"
+                    ? $" | 冠军橱窗：{resp.champions[0].nickname}（单件可试用一局，补齐享85折）"
                     : "";
                 if (!string.IsNullOrEmpty(networkClient?.AuthToken) && resp.matches != null && resp.matches.Length > 0)
                 {
@@ -803,7 +856,8 @@ namespace Linghu.Gameplay
             string puzzleTag = snap.mode == "workshop_puzzle" ? $" 剩余泡泡:{snap.bubbles_remaining}" : "";
             string modeZh = snap.mode == "coop_expedition" ? "合作探险"
                 : (snap.mode == "workshop_puzzle" ? "残局工坊"
-                : (snap.mode == "bun_scramble" ? "抢包山" : "经典竞技"));
+                : (snap.mode == "bun_grab" || snap.mode == "bun_scramble" ? "抢包山" :
+                    snap.mode == "box_push" ? "推箱" : snap.mode == "soccer_kick" ? "踢泡" : "经典竞技"));
             if (battleHudText != null)
             {
                 battleHudText.text = $"{modeZh}{duelTag}{diffTag}{puzzleTag} · 剩余 {snap.remaining_sec:F1}s · 角色 {pCount} · 泡泡 {bCount} · 波次 {snap.wave}{bossLine}";
@@ -817,10 +871,18 @@ namespace Linghu.Gameplay
                 focusNavigator?.SetModalOverlay(hudCanvasGroup, btnSettlementClose);
                 audioController?.DuckBgm(1.6f, 0.30f);
 
-                string crestKey = snap.winner_team == 1 ? "ui/spring-festival-v2/results/victory.png"
-                    : (snap.winner_team == 2 ? "ui/spring-festival-v2/results/defeat.png" : "ui/spring-festival-v2/results/draw.png");
-                string fallbackCrest = snap.winner_team == 1 ? "ui/results/victory.png"
-                    : (snap.winner_team == 2 ? "ui/results/defeat.png" : "ui/results/draw.png");
+                int myTeam = 1;
+                if (!_sandbox.IsActive && snap.players != null)
+                {
+                    foreach (var player in snap.players)
+                        if (player.user_id == _profile.user_id) { myTeam = player.team_id; break; }
+                }
+                bool won = snap.winner_team != 0 && snap.winner_team == myTeam;
+                bool lost = snap.winner_team != 0 && !won;
+                string crestKey = won ? "ui/spring-festival-v2/results/victory.png"
+                    : (lost ? "ui/spring-festival-v2/results/defeat.png" : "ui/spring-festival-v2/results/draw.png");
+                string fallbackCrest = won ? "ui/results/victory.png"
+                    : (lost ? "ui/results/defeat.png" : "ui/results/draw.png");
                 if (settlementCrestImage != null && artRegistry != null)
                 {
                     var crest = artRegistry.GetSprite(crestKey) ?? artRegistry.GetSprite(fallbackCrest);
@@ -828,12 +890,15 @@ namespace Linghu.Gameplay
                 }
                 if (settlementText != null)
                 {
-                    settlementText.text = snap.winner_team == 1
-                        ? "大获全胜！奖励已记入永不过期游历通行证"
-                        : (snap.winner_team == 2 ? "再接再厉！随时再来一局无体力限制" : "势均力敌！双方握手言和");
+                    settlementText.text = won ? "大获全胜！" : (lost ? "再接再厉！" : "势均力敌！");
+                    if (!_sandbox.IsActive && _profile.single_match_trial_item == TrialBubble)
+                    {
+                        _profile.single_match_trial_item = "";
+                        settlementText.text += "\n试用已结束，可回奇珍阁收藏";
+                    }
                 }
                 if (!_sandbox.IsActive)
-                    audioController?.PlaySfx(snap.winner_team == 1 ? "victory" : (snap.winner_team == 2 ? "defeat" : "draw"), 0f, 0.5f);
+                    audioController?.PlaySfx(won ? "victory" : (lost ? "defeat" : "draw"), 0f, 0.5f);
             }
         }
 
