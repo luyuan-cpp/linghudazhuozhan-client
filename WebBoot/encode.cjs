@@ -17,15 +17,20 @@ if (process.env.LH_CITY_CDN_BASE?.trim()) {
     throw Error('City CDN requires an HTTPS path without credentials, query or fragment');
   cityBase = url.href.replace(/\/+$/, '');
 }
+const mini = process.argv.includes('--mini');
 const layout = {}, art = {};
 const jobs = [];
 function add(id, rel, width, quality = 82) {
   if (art[id]) throw Error('Duplicate town asset: ' + id);
   if (rel.startsWith('maps/') && !rel.startsWith('maps/town/')) throw Error('Remote city in town');
-  art[id] = 'town/' + id + '.webp';
+  const photo = id==='court'||id==='home';
+  art[id] = 'town/' + id + (mini ? (photo ? '.jpg' : '.png') : '.webp');
   jobs.push(async () => {
-    await sharp(path.join(src, rel + '.png')).resize({width, withoutEnlargement:true})
-      .webp({quality, effort: 5}).toFile(path.join(out, art[id]));
+    const image=sharp(path.join(src, rel + '.png')).resize({width, withoutEnlargement:true});
+    if (!mini) image.webp({quality, effort:5});
+    else if (photo) image.jpeg({quality:86,mozjpeg:true});
+    else image.png({compressionLevel:9});
+    await image.toFile(path.join(out, art[id]));
   });
 }
 fs.mkdirSync(path.join(out,'town'),{recursive:true});
