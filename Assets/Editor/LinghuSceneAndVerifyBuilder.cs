@@ -221,6 +221,7 @@ namespace Linghu.Editor
                 {
                     string path = AssetDatabase.GUIDToAssetPath(guid).Replace("\\", "/");
                     string rel = path.Substring("Assets/Art/".Length);
+                    if (LinghuSpriteAtlasPrebuildGenerator.IsRemoteCitySprite(path)) continue;
                     bool needHighRes = rel.StartsWith("ui/commercial-1to1/", StringComparison.OrdinalIgnoreCase)
                         || rel.StartsWith("ui/spring-festival-v1/arena/", StringComparison.OrdinalIgnoreCase)
                         || rel.StartsWith("ui/spring-festival-v1/courtyard/", StringComparison.OrdinalIgnoreCase);
@@ -288,12 +289,14 @@ namespace Linghu.Editor
                     "maps/pig/pieces/9012-wooden-crate-v3.png",
                     "effects/bubbles/bomb-1/00.png",
                     "effects/flames/flame10/00.png",
-                    "maps/exploration/creatures/30000-master-v1.png",
-                    "maps/exploration/creatures/boss-extension/30006-master-v1.png",
                     "characters/classics-independent-battle-v1/guan-yu/s.png"
                 };
                 foreach (var k in arenaKeys)
                     if (registry.GetSprite(k) != null) report.arena_core_sprites_verified++;
+
+                if (registry.GetSprite(LinghuBattleArenaView.SlimeKey) != null ||
+                    registry.GetSprite(LinghuBattleArenaView.BossKey) != null)
+                    throw new InvalidDataException("Expedition textures must stay out of the startup registry");
 
                 // Verify every distinct ShopItem.AssetKey declared in catalog.go resolves to a real sprite
                 string[] shopAssetKeys =
@@ -925,6 +928,16 @@ namespace Linghu.Editor
             var inp = appGo.AddComponent<LinghuUnifiedInputController>();
             var focus = appGo.AddComponent<LinghuUiFocusNavigator>();
             var loader = appGo.AddComponent<LinghuRemoteAssetLoader>();
+            string catalog = Environment.GetEnvironmentVariable("LH_CITY_CATALOG");
+            if (string.IsNullOrWhiteSpace(catalog))
+                catalog = Path.Combine(Application.dataPath, "../../cdn-dist/themes/city_pack_catalog.json");
+            if (!File.Exists(catalog)) throw new FileNotFoundException("Run tools/build_theme_packs.py before building", catalog);
+            loader.cityCatalogJson = File.ReadAllText(catalog);
+            var expedition = CityCatalog.Find(loader.cityCatalogJson, "exploration");
+            loader.CdnBaseUrl = Environment.GetEnvironmentVariable("LH_CITY_CDN_BASE") ?? "";
+            if (loader.CdnBaseUrl != "" && !LinghuCityPackageGate.ValidOrigin(loader.CdnBaseUrl))
+                throw new InvalidDataException("City CDN must use HTTPS or loopback");
+            Debug.Log($"CITY_PINNED {expedition.pack} {expedition.sha256}");
             var arena = appGo.AddComponent<LinghuBattleArenaView>();
             var audio = appGo.AddComponent<LinghuAudioController>();
             var app = appGo.AddComponent<LinghuGameApp>();

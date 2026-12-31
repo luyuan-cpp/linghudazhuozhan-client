@@ -1,4 +1,9 @@
 mergeInto(LibraryManager.library, {
+  LinghuSyncCityCache: function () {
+    FS.syncfs(false, function (err) {
+      if (err) console.warn("City cache persistence unavailable");
+    });
+  },
   LinghuLogin_Begin: function (channelPtr) {
     var request = { code: null };
     Module['lhLogin'] = request;

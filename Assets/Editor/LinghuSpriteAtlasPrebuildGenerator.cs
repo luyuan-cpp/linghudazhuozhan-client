@@ -82,10 +82,13 @@ namespace Linghu.Editor
             return packerEnabled && built == 2;
         }
 
+        public static bool IsRemoteCitySprite(string assetPath) =>
+            assetPath.StartsWith("Assets/Art/maps/exploration/", System.StringComparison.OrdinalIgnoreCase);
+
         private static bool IsValidProjectSprite(string assetPath)
         {
             string norm = assetPath.Replace("\\", "/");
-            return norm.StartsWith("Assets/Art/") && !norm.Contains("/Packages/");
+            return norm.StartsWith("Assets/Art/") && !norm.Contains("/Packages/") && !IsRemoteCitySprite(norm);
         }
 
         private static bool BuildAtlasFromFolders(

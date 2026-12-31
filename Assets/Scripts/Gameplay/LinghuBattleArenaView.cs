@@ -239,6 +239,15 @@ namespace Linghu.Gameplay
             _trauma = Mathf.Clamp01(_trauma + amount);
         }
 
+        public const string SlimeKey = "maps/exploration/creatures/30000-master-v1.png";
+        public const string BossKey = "maps/exploration/creatures/boss-extension/30006-master-v1.png";
+
+        public void BindExpedition(Sprite slime, Sprite boss)
+        {
+            _slimeBaseSprite = slime;
+            _bossActiveSprite = boss;
+        }
+
         private void CacheCoreSprites()
         {
             if (artRegistry == null) return;
@@ -253,8 +262,6 @@ namespace Linghu.Gameplay
             _pickupCapSprite = artRegistry.GetSprite("items/battlefield/masters/1-small-capacity.png");
             _pickupPowSprite = artRegistry.GetSprite("items/battlefield/masters/2-small-power.png");
             _pickupSpdSprite = artRegistry.GetSprite("items/battlefield/masters/3-speed-boot.png");
-            _slimeBaseSprite = artRegistry.GetSprite("maps/exploration/creatures/30000-master-v1.png");
-            _bossActiveSprite = artRegistry.GetSprite("maps/exploration/creatures/boss-extension/30006-master-v1.png");
             _trappedBadgeSprite = artRegistry.GetSprite("ui/spring-festival-battle-status-v1/trapped.png");
         }
 

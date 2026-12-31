@@ -32,7 +32,19 @@ namespace Linghu.Art
     /// </summary>
     public sealed class LinghuRemoteAssetLoader : MonoBehaviour
     {
-        public string CdnBaseUrl = "https://cdn.example.invalid/linghudazhuozhan";
+        [HideInInspector] public string cityCatalogJson;
+        public string CdnBaseUrl = "";
+
+        public string CityOrigin()
+        {
+            if (!string.IsNullOrWhiteSpace(CdnBaseUrl)) return CdnBaseUrl;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page)
+                ? new Uri(page, "/cdn/themes").AbsoluteUri : "";
+#else
+            return "http://127.0.0.1:28749/cdn/themes";
+#endif
+        }
         public CdnManifestDto Manifest { get; private set; }
         public bool IsBootUnder4MiB => Manifest.boot_bytes > 0 && Manifest.boot_bytes <= 4L * 1024L * 1024L;
 

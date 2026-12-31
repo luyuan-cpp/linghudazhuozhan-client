@@ -16,7 +16,7 @@ namespace Linghu.Gameplay
     /// wires Lobby / Fair Shop / Never-Expiring Travel Pass / 1-4 Player Online Rooms / Instant Offline Sandbox /
     /// Smooth 60Hz BattleArenaView + Layered Audio Bus + Event-Driven VFX/SFX + Touch & Modal Gamepad Focus.
     /// </summary>
-    public sealed class LinghuGameApp : MonoBehaviour
+    public sealed partial class LinghuGameApp : MonoBehaviour
     {
         [Header("Scene Wiring")]
         public LinghuArtRegistry artRegistry;
@@ -295,6 +295,7 @@ namespace Linghu.Gameplay
 
         private void ShowLobby()
         {
+            ResetCityRequest();
             StopAutoReconnect();
             _inBattle = false;
             _matchFinished = false;
@@ -322,6 +323,7 @@ namespace Linghu.Gameplay
 
         private void EnterBattleUi()
         {
+            ResetCityRequest();
             StopAutoReconnect();
             _inBattle = true;
             _matchFinished = false;
@@ -378,6 +380,7 @@ namespace Linghu.Gameplay
 
         public void OpenFeatureModal(string title, string subtitle, string caption, string body, string spriteKey, string confirmLabel, System.Action onConfirm)
         {
+            ResetCityRequest();
             if (featureModalPanel == null || btnFeatureModalConfirm == null)
             {
                 _featureModalAction = null;
@@ -406,6 +409,7 @@ namespace Linghu.Gameplay
 
         public void CloseFeatureModal()
         {
+            ResetCityRequest();
             _featureModalAction = null;
             if (featureModalPanel != null) featureModalPanel.SetActive(false);
             if (focusNavigator != null && btnOfflinePractice != null)
@@ -491,6 +495,7 @@ namespace Linghu.Gameplay
 
         public void StartOfflineSandbox(string mode)
         {
+            if (AwaitCity(mode, () => StartOfflineSandbox(mode))) return;
             _sandbox.Start(_heroes[_heroIndex], _skins[_skinIndex], mode, "resonance_spring_wealth_hall", _botDifficulties[_botDifficultyIndex]);
             EnterBattleUi();
             var initial = _sandbox.Step(0.0f);
@@ -678,6 +683,7 @@ namespace Linghu.Gameplay
 
         public void OnClickCreateAndStart(string mode, string affix)
         {
+            if (AwaitCity(mode, () => OnClickCreateAndStart(mode, affix))) return;
             if (string.IsNullOrEmpty(networkClient?.AuthToken))
             {
                 StartOfflineSandbox(mode);
