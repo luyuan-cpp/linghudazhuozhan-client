@@ -83,7 +83,9 @@ namespace Linghu.Editor
         }
 
         public static bool IsRemoteCitySprite(string assetPath) =>
-            assetPath.StartsWith("Assets/Art/maps/exploration/", System.StringComparison.OrdinalIgnoreCase);
+            assetPath.StartsWith("Assets/Art/maps/exploration/", System.StringComparison.OrdinalIgnoreCase) ||
+            assetPath.StartsWith("Assets/Art/maps/desert/", System.StringComparison.OrdinalIgnoreCase) ||
+            assetPath.StartsWith("Assets/Art/maps/pig/", System.StringComparison.OrdinalIgnoreCase);
 
         private static bool IsValidProjectSprite(string assetPath)
         {

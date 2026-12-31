@@ -285,8 +285,8 @@ namespace Linghu.Editor
                 string[] arenaKeys =
                 {
                     "maps/town/pieces/3002-pavement-light.png",
-                    "maps/desert/pieces/1004-cloud-stone-block.png",
-                    "maps/pig/pieces/9012-wooden-crate-v3.png",
+                    "ui/spring-festival-v4/court-props/ward-stone.png",
+                    "ui/spring-festival-v4/court-props/gift-crate.png",
                     "effects/bubbles/bomb-1/00.png",
                     "effects/flames/flame10/00.png",
                     "characters/classics-independent-battle-v1/guan-yu/s.png"
@@ -295,8 +295,10 @@ namespace Linghu.Editor
                     if (registry.GetSprite(k) != null) report.arena_core_sprites_verified++;
 
                 if (registry.GetSprite(LinghuBattleArenaView.SlimeKey) != null ||
-                    registry.GetSprite(LinghuBattleArenaView.BossKey) != null)
-                    throw new InvalidDataException("Expedition textures must stay out of the startup registry");
+                    registry.GetSprite(LinghuBattleArenaView.BossKey) != null ||
+                    registry.GetSprite(LinghuBattleArenaView.DesertKey) != null ||
+                    registry.GetSprite(LinghuBattleArenaView.PigKey) != null)
+                    throw new InvalidDataException("Remote city textures must stay out of the startup registry");
 
                 // Verify every distinct ShopItem.AssetKey declared in catalog.go resolves to a real sprite
                 string[] shopAssetKeys =
@@ -933,6 +935,9 @@ namespace Linghu.Editor
                 catalog = Path.Combine(Application.dataPath, "../../cdn-dist/themes/city_pack_catalog.json");
             if (!File.Exists(catalog)) throw new FileNotFoundException("Run tools/build_theme_packs.py before building", catalog);
             loader.cityCatalogJson = File.ReadAllText(catalog);
+            CityCatalog.Find(loader.cityCatalogJson, "main");
+            CityCatalog.Find(loader.cityCatalogJson, "desert");
+            CityCatalog.Find(loader.cityCatalogJson, "pig");
             var expedition = CityCatalog.Find(loader.cityCatalogJson, "exploration");
             loader.CdnBaseUrl = Environment.GetEnvironmentVariable("LH_CITY_CDN_BASE") ?? "";
             if (loader.CdnBaseUrl != "" && !LinghuCityPackageGate.ValidOrigin(loader.CdnBaseUrl))

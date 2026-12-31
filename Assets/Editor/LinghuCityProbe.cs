@@ -123,7 +123,28 @@ namespace Linghu.Editor
             var corrupt = offline.Prepare(false);
             while (corrupt.MoveNext()) yield return null;
             Check(offline.Phase == CityPhase.Consent, "Modified cache accepted");
-            Debug.Log("CITY_CHECKS consent cancel 404 truncated sha256 retry progress decode offline stale tamper");
+            foreach (string id in new[] { "desert", "pig" })
+            {
+                var record = CityCatalog.Find(json, id);
+                using var other = new LinghuCityPackageGate(record, origin, cache);
+                for (int step = 0; step < 3; step++)
+                {
+                    var fetch = other.Prepare(step == 1);
+                    while (fetch.MoveNext()) yield return null;
+                    if (step == 0)
+                    {
+                        Check(other.Phase == CityPhase.Consent, "Cold gate bypassed " + id);
+                        continue;
+                    }
+                    Check(other.Phase == CityPhase.Ready, "City gate failed " + id);
+                    var sprite = other.ReadSprite(id == "desert" ? LinghuBattleArenaView.DesertKey : LinghuBattleArenaView.PigKey);
+                    var texture = sprite.texture;
+                    UnityEngine.Object.DestroyImmediate(sprite);
+                    UnityEngine.Object.DestroyImmediate(texture);
+                }
+                Check(other.Phase == CityPhase.Ready, "Did not cache " + id);
+            }
+            Debug.Log("CITY_CHECKS consent cancel 404 truncated sha256 retry progress decode offline stale tamper desert pig");
         }
     }
 }

@@ -105,6 +105,7 @@ namespace Linghu.Gameplay
         private string _bufferedCmd = "";
         private float _bufferTtl;
 
+        public string MapId { get; set; } = "spring_town_01";
         public bool IsActive { get; private set; }
         public string LastSfxEvent { get; private set; } = "";
 
@@ -493,7 +494,7 @@ namespace Linghu.Gameplay
                 tick = _tick,
                 room_id = "offline_sandbox",
                 mode = _mode,
-                map_id = "spring_town_01",
+                map_id = MapId,
                 affix = "standard",
                 team_resonance_skin = _resonance,
                 bot_difficulty = _botDifficulty,

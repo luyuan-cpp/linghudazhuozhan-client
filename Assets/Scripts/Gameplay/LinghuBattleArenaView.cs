@@ -75,6 +75,7 @@ namespace Linghu.Gameplay
         private Sprite _shadowSprite;
         private SpriteRenderer _courtyardBackdropRenderer;
         private SpriteRenderer _arenaMasterRenderer;
+        private Sprite _townWall, _townCrate;
         private Sprite _wallSprite;
         private Sprite _crateSprite;
         private Sprite _bunSprite;
@@ -239,6 +240,15 @@ namespace Linghu.Gameplay
             _trauma = Mathf.Clamp01(_trauma + amount);
         }
 
+        public const string DesertKey = "maps/desert/pieces/1004-cloud-stone-block.png";
+        public const string PigKey = "maps/pig/pieces/9012-wooden-crate-v3.png";
+
+        public void BindCity(Sprite wall, Sprite crate)
+        {
+            _wallSprite = wall ?? _townWall;
+            _crateSprite = crate ?? _townCrate;
+        }
+
         public const string SlimeKey = "maps/exploration/creatures/30000-master-v1.png";
         public const string BossKey = "maps/exploration/creatures/boss-extension/30006-master-v1.png";
 
@@ -255,8 +265,9 @@ namespace Linghu.Gameplay
             _arenaMasterSprite = artRegistry.GetSprite("ui/spring-festival-v1/arena/master-v1.png");
             _courtyardBackdropSprite = artRegistry.GetSprite("ui/spring-festival-v1/courtyard/master-v1.png")
                 ?? artRegistry.GetSprite("ui/spring-festival-v6/lobby_room_bg_spring.png");
-            _wallSprite = artRegistry.GetSprite("maps/desert/pieces/1004-cloud-stone-block.png");
-            _crateSprite = artRegistry.GetSprite("maps/pig/pieces/9012-wooden-crate-v3.png");
+            _townWall = artRegistry.GetSprite("ui/spring-festival-v4/court-props/ward-stone.png");
+            _townCrate = artRegistry.GetSprite("ui/spring-festival-v4/court-props/gift-crate.png");
+            BindCity(null, null);
             _bunSprite = artRegistry.GetSprite("runtime/battle-props-20261112/bun.png");
             _needleSprite = artRegistry.GetSprite("runtime/battle-props-20261112/needle.png");
             _pickupCapSprite = artRegistry.GetSprite("items/battlefield/masters/1-small-capacity.png");

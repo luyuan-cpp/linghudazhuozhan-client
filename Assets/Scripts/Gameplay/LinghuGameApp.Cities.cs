@@ -9,23 +9,65 @@ namespace Linghu.Gameplay
     public sealed partial class LinghuGameApp
     {
         private ICityPackageGate _cityGate;
-        private Sprite _explorerSlime, _explorerBoss;
+        private Sprite _explorerSlime, _explorerBoss, _desertWall, _pigCrate;
+        private static readonly string[] ClassicCities = { "main", "desert", "pig" };
+        private int _citySelection;
+        private Action _cycleCity;
+
+        private string TargetCity(string mode) => mode == "coop_expedition" ? "exploration" :
+            mode == "classic_pvp" ? ClassicCities[_citySelection] : "main";
+
+        private string MapId(string mode)
+        {
+            string city = TargetCity(mode);
+            return city == "main" ? "spring_town_01" : city;
+        }
+
+        private void ChooseCity(bool online)
+        {
+            var city = CityCatalog.Find(remoteLoader.cityCatalogJson, ClassicCities[_citySelection]);
+            OpenFeatureModal(city.city_name, online ? "竞技 · 选择地图" : "离线演武 · 选择地图",
+                city.city_name, "三座城镇共用同一套对战规则。\n切换城镇可选择不同的场景道具。\n首次进入其他城镇前会提示下载。",
+                "ui/spring-mode-badges-v1/classic.png", "进入" + city.city_name, () =>
+                {
+                    if (online) OnClickCreateAndStart("classic_pvp", "chain_fire");
+                    else StartOfflineSandbox("classic_pvp");
+                });
+            _cycleCity = () =>
+            {
+                _citySelection = (_citySelection + 1) % ClassicCities.Length;
+                ChooseCity(online);
+            };
+            btnFeatureModalCancel.GetComponentInChildren<TMP_Text>(true).text = "切换城镇";
+        }
+
+        private void CityCancelOrCycle()
+        {
+            if (_cycleCity == null) CloseFeatureModal();
+            else _cycleCity.Invoke();
+        }
         private bool _cityModal;
 
         // Both public entry paths (including external callers) must pass the same gate before creating a room.
         private bool AwaitCity(string mode, Action enter)
         {
-            if (mode != "coop_expedition" || (_explorerSlime != null && _explorerBoss != null)) return false;
+            string id = TargetCity(mode);
+            if (id == "main" || (id == "desert" && _desertWall != null) || (id == "pig" && _pigCrate != null) ||
+                (id == "exploration" && _explorerSlime != null && _explorerBoss != null))
+            {
+                arenaView?.BindCity(id == "desert" ? _desertWall : null, id == "pig" ? _pigCrate : null);
+                return false;
+            }
             if (_cityGate != null) return true;
             try
             {
-                var city = CityCatalog.Find(remoteLoader.cityCatalogJson, "exploration");
+                var city = CityCatalog.Find(remoteLoader.cityCatalogJson, id);
                 StartCoroutine(PrepareCity(city, false, enter));
             }
             catch (Exception e)
             {
                 Debug.LogWarning("City catalog: " + e.GetType().Name);
-                SetStatus("探险秘境资源清单不可用，请更新客户端后重试");
+                SetStatus("地图资源清单不可用，请更新客户端后重试");
             }
             return true;
         }
@@ -34,7 +76,8 @@ namespace Linghu.Gameplay
         {
             _cityGate?.Dispose();
             _cityGate = null;
-            if (!_cityModal) return;
+            if (!_cityModal && _cycleCity == null) return;
+            _cycleCity = null;
             _cityModal = false;
             btnFeatureModalConfirm.interactable = true;
             var label = btnFeatureModalCancel.GetComponentInChildren<TMP_Text>(true);
@@ -48,8 +91,9 @@ namespace Linghu.Gameplay
                 SetStatus("下载窗口暂不可用，已取消进入");
                 return;
             }
-            string size = $"{city.bytes / 1048576.0:F2} MiB";
-            OpenFeatureModal(city.city_name, $"合作探险 · 资源包 {size}", "秘境地图",
+            string size = city.bytes < 1048576 ? $"{city.bytes / 1024.0:F1} KiB" : $"{city.bytes / 1048576.0:F2} MiB";
+            string mode = city.city_id == "exploration" ? "合作探险" : "城镇对战";
+            OpenFeatureModal(city.city_name, $"{mode} · 资源包 {size}", city.city_id == "exploration" ? "秘境地图" : city.city_name,
                 failed ? "下载或资源校验失败。\n请检查网络和存储空间后重试。"
                 : busy ? "正在连接下载服务…" : $"首次进入需下载 {size} 地图资源。\n完成校验后自动进入，之后可离线使用。",
                 "ui/spring-mode-badges-v1/classic.png",
@@ -105,13 +149,21 @@ namespace Linghu.Gameplay
             {
                 try
                 {
-                    _explorerSlime = gate.ReadSprite(LinghuBattleArenaView.SlimeKey);
-                    _explorerBoss = gate.ReadSprite(LinghuBattleArenaView.BossKey);
-                    arenaView.BindExpedition(_explorerSlime, _explorerBoss);
+                    switch (city.city_id)
+                    {
+                        case "desert": _desertWall = gate.ReadSprite(LinghuBattleArenaView.DesertKey); break;
+                        case "pig": _pigCrate = gate.ReadSprite(LinghuBattleArenaView.PigKey); break;
+                        case "exploration":
+                            _explorerSlime = gate.ReadSprite(LinghuBattleArenaView.SlimeKey);
+                            _explorerBoss = gate.ReadSprite(LinghuBattleArenaView.BossKey);
+                            arenaView.BindExpedition(_explorerSlime, _explorerBoss);
+                            break;
+                        default: throw new InvalidOperationException("Unknown city");
+                    }
                 }
                 catch (Exception e)
                 {
-                    ReleaseExpedition();
+                    if (city.city_id == "exploration") ReleaseExpedition();
                     Debug.LogWarning("City sprites: " + e.GetType().Name);
                     failed = true;
                 }
@@ -126,6 +178,8 @@ namespace Linghu.Gameplay
         private void OnDestroy()
         {
             _cityGate?.Dispose();
+            ReleaseSprite(_desertWall);
+            ReleaseSprite(_pigCrate);
             ReleaseExpedition();
         }
 

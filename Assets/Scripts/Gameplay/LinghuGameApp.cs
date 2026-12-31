@@ -180,8 +180,8 @@ namespace Linghu.Gameplay
         private void WireButtons()
         {
             if (btnLogin != null) btnLogin.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickLogin(); });
-            if (btnOfflinePractice != null) btnOfflinePractice.onClick.AddListener(() => { audioController?.PlayUiClick(); StartOfflineSandbox("classic_pvp"); });
-            if (btnQuickMatch != null) btnQuickMatch.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickCreateAndStart("classic_pvp", "chain_fire"); });
+            if (btnOfflinePractice != null) btnOfflinePractice.onClick.AddListener(() => { audioController?.PlayUiClick(); ChooseCity(false); });
+            if (btnQuickMatch != null) btnQuickMatch.onClick.AddListener(() => { audioController?.PlayUiClick(); ChooseCity(true); });
             if (btnCoopExpedition != null) btnCoopExpedition.onClick.AddListener(() =>
             {
                 audioController?.PlayUiClick();
@@ -196,7 +196,7 @@ namespace Linghu.Gameplay
             if (btnSeasonRetro != null) btnSeasonRetro.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("六季轮换与徽章回溯", "全历史徽章永不绝版 · 溢出积分自动补领往期", "六季永恒徽章册", "【绝版焦虑终结机制】\n• 6 大节气主题赛季循环轮换，每期仅需轻松对局即可满点\n• 满点后的溢出积分自动流向你指定的任意往期赛季徽章\n• 所有历史荣誉徽章均可通过正常游玩 100% 免费收集", "ui/spring-mode-badges-v1/classic.png", "查询赛季进度", OnClickSeasonState); });
             if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("周末杯 · 冠军穿搭橱窗", "0押注纯助威 · 严禁对赌 · 外观可免费试用一局", "周末杯冠军橱窗", "【轻松观赛与外观共赏】\n• 周末杯支持 0 玉璧免费助威打 call（严禁任何形式对赌押注）\n• 冠军穿搭橱窗自动生成穿搭码 LH1:...，支持 单件免费试用一局\n• 已有件自动扣除，缺件享 85 折一键抄作业补齐", "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png", "免费助威 / 查看", OnClickWeekendCupAndShowcase); });
             if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("15×13 自证残局工坊", "作者亲自打通才可发布 · 零数值益智解谜", "玩家自证残局挑战", "【公平解谜创意工坊】\n• 自由摆放 15×13 格石墙、木箱与限定泡泡数\n• 独创「自证机制」：作者必须通过权威服亲自通关才可自动发布\n• 挑战玩家精选残局零体力消耗，通关可为作者点赞", "ui/spring-mode-badges-v1/push.png", "开局挑战残局", OnClickWorkshopPlay); });
-            if (btnFeatureModalCancel != null) btnFeatureModalCancel.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
+            if (btnFeatureModalCancel != null) btnFeatureModalCancel.onClick.AddListener(() => { audioController?.PlayUiClick(); CityCancelOrCycle(); });
             if (btnFeatureModalCloseX != null) btnFeatureModalCloseX.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
             if (btnFeatureModalConfirm != null) btnFeatureModalConfirm.onClick.AddListener(() => { audioController?.PlayUiClick(); var act = _featureModalAction; CloseFeatureModal(); act?.Invoke(); });
             if (heroCardButtons != null)
@@ -296,6 +296,7 @@ namespace Linghu.Gameplay
         private void ShowLobby()
         {
             ResetCityRequest();
+            arenaView?.BindCity(null, null);
             StopAutoReconnect();
             _inBattle = false;
             _matchFinished = false;
@@ -496,6 +497,7 @@ namespace Linghu.Gameplay
         public void StartOfflineSandbox(string mode)
         {
             if (AwaitCity(mode, () => StartOfflineSandbox(mode))) return;
+            _sandbox.MapId = MapId(mode);
             _sandbox.Start(_heroes[_heroIndex], _skins[_skinIndex], mode, "resonance_spring_wealth_hall", _botDifficulties[_botDifficultyIndex]);
             EnterBattleUi();
             var initial = _sandbox.Step(0.0f);
@@ -693,7 +695,7 @@ namespace Linghu.Gameplay
             var createReq = new RoomCreateReqDto
             {
                 mode = mode,
-                map_id = "spring_town_01",
+                map_id = MapId(mode),
                 affix = affix,
                 bot_difficulty = _botDifficulties[_botDifficultyIndex]
             };
