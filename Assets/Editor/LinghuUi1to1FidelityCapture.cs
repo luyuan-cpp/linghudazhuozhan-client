@@ -249,6 +249,33 @@ namespace Linghu.Editor
                 checks.Add("PASS: 04_feature_modal_1920x1080.png");
                 app.CloseFeatureModal();
 
+                // Reuse the approved feature modal. Verify dynamic city copy, action states and cleanup.
+                void CheckCity(CityPhase phase, string shot, string confirm, string cancel)
+                {
+                    app.PreviewCityDialog(phase);
+                    Capture(shot, renderWorld: false);
+                    if (!app.featureModalPanel.activeInHierarchy ||
+                        app.btnFeatureModalConfirm.interactable != (phase != CityPhase.Downloading) ||
+                        app.btnFeatureModalConfirm.GetComponentInChildren<TMP_Text>().text != confirm ||
+                        app.btnFeatureModalCancel.GetComponentInChildren<TMP_Text>().text != cancel)
+                        throw new InvalidOperationException("City modal action mismatch: " + phase);
+                    foreach (var text in app.featureModalPanel.GetComponentsInChildren<TMP_Text>())
+                    {
+                        text.ForceMeshUpdate();
+                        if (text.isTextOverflowing || text.preferredHeight > text.rectTransform.rect.height + 1f ||
+                            (text.textWrappingMode == TextWrappingModes.NoWrap && text.preferredWidth > text.rectTransform.rect.width + 1f))
+                            throw new InvalidOperationException($"City text overflow: {phase} {text.name}");
+                    }
+                    app.CloseFeatureModal();
+                    if (app.featureModalPanel.activeSelf || !app.btnFeatureModalConfirm.interactable ||
+                        app.btnFeatureModalCancel.GetComponentInChildren<TMP_Text>(true).text != "返回大厅")
+                        throw new InvalidOperationException("City modal state leaked");
+                    checks.Add("PASS: city labels fit and controls reset " + phase);
+                }
+                CheckCity(CityPhase.Consent, "05_city_consent_1920x1080.png", "立即下载并进入", "暂不进入");
+                CheckCity(CityPhase.Downloading, "06_city_connecting_1920x1080.png", "准备中", "取消下载");
+                CheckCity(CityPhase.Failed, "07_city_retry_1920x1080.png", "重新下载", "暂不进入");
+
                 // Restore canvas mode cleanly without saving temp camera changes
                 canvas.renderMode = origRenderMode;
                 canvas.worldCamera = origWorldCam;

@@ -62,6 +62,15 @@ namespace Linghu.Gameplay
             if (busy && focusNavigator != null) focusNavigator.SetInitialFocus(btnFeatureModalCancel);
         }
 
+#if UNITY_EDITOR
+        public void PreviewCityDialog(CityPhase phase)
+        {
+            if (Application.isPlaying) throw new InvalidOperationException("Use the actual city entry in Play Mode");
+            var city = CityCatalog.Find(remoteLoader.cityCatalogJson, "exploration");
+            CityDialog(city, null, phase == CityPhase.Downloading, phase == CityPhase.Failed);
+        }
+#endif
+
         private IEnumerator PrepareCity(CityPackage city, bool download, Action enter)
         {
             if (download)
