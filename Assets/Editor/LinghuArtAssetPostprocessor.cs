@@ -62,6 +62,11 @@ namespace Linghu.Editor
             return _borders;
         }
 
+        // A 941px-high native shell can sample across texel boundaries even
+        // after aligning its geometry. Keep this standalone texture out of UI atlases.
+        internal static bool RequiresPointSampling(string rel) =>
+            rel.Equals("ui/commercial-1to1/settlement/shell_empty.png", StringComparison.OrdinalIgnoreCase);
+
         private void OnPreprocessTexture()
         {
             string norm = assetPath.Replace("\\", "/");
@@ -72,9 +77,8 @@ namespace Linghu.Editor
             ti.spriteImportMode = SpriteImportMode.Single;
             ti.mipmapEnabled = false;
             ti.alphaIsTransparency = true;
-            ti.filterMode = FilterMode.Bilinear;
-
             string rel = norm.Substring("Assets/Art/".Length);
+            ti.filterMode = RequiresPointSampling(rel) ? FilterMode.Point : FilterMode.Bilinear;
             bool isCommercial1to1 = rel.StartsWith("ui/commercial-1to1/", StringComparison.OrdinalIgnoreCase)
                 || rel.StartsWith("ui/spring-festival-v1/arena/", StringComparison.OrdinalIgnoreCase)
                 || rel.StartsWith("ui/spring-festival-v1/courtyard/", StringComparison.OrdinalIgnoreCase);

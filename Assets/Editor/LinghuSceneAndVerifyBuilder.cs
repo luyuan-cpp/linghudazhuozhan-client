@@ -226,7 +226,8 @@ namespace Linghu.Editor
                         || rel.StartsWith("ui/spring-festival-v1/courtyard/", StringComparison.OrdinalIgnoreCase);
                     if (AssetImporter.GetAtPath(path) is TextureImporter ti)
                     {
-                        bool dirty = ti.textureType != TextureImporterType.Sprite;
+                        bool dirty = ti.textureType != TextureImporterType.Sprite ||
+                            (LinghuArtAssetPostprocessor.RequiresPointSampling(rel) && ti.filterMode != FilterMode.Point);
                         if (needHighRes && (ti.maxTextureSize < 2048 || ti.npotScale != TextureImporterNPOTScale.None || ti.textureCompression != TextureImporterCompression.Uncompressed))
                             dirty = true;
                         if (dirty)
@@ -767,7 +768,7 @@ namespace Linghu.Editor
             var topBarGo = new GameObject("TopHudBar", typeof(RectTransform), typeof(Image));
             topBarGo.transform.SetParent(hudGo.transform, false);
             var topBarRt = topBarGo.GetComponent<RectTransform>();
-            LinghuUiLayout1to1.PlaceEdgeNative(topBarRt, "top-center", 0f, 10f, 1683f, 106f);
+            hudLayout.groups.topBar.Place(topBarRt);
             var topBarImg = topBarGo.GetComponent<Image>();
             topBarImg.sprite = topBarSp;
             topBarImg.type = Image.Type.Simple;
@@ -779,11 +780,11 @@ namespace Linghu.Editor
             var btnBack = CreateExactButton("BtnBackToLobby", topBarRt, hudLayout.rects["btnBackInTopBar"],
                 registry.GetSprite("ui/commercial-1to1/battle_hud/btn_back.png"), "返回大厅", LinghuUiTextRole.PrimaryCreamRed, 28);
 
-            // Callout Scroll Banner (908x79 native top-center y=114, zero overlap with 15x13 arena)
+            // Use the approved top margin, independent of the crop origin in the art sheet.
             var calloutGo = new GameObject("CalloutBanner", typeof(RectTransform), typeof(Image));
             calloutGo.transform.SetParent(hudGo.transform, false);
             var calloutRt = calloutGo.GetComponent<RectTransform>();
-            LinghuUiLayout1to1.PlaceEdgeNative(calloutRt, "top-center", 0f, 114f, 908f, 79f);
+            hudLayout.groups.calloutBanner.Place(calloutRt);
             var calloutPlate = calloutGo.GetComponent<Image>();
             calloutPlate.sprite = registry.GetSprite("ui/commercial-1to1/battle_hud/callout_banner.png");
             calloutPlate.type = Image.Type.Simple;
@@ -797,7 +798,7 @@ namespace Linghu.Editor
             var dpadGo = new GameObject("DpadCompassRoot", typeof(RectTransform), typeof(Image));
             dpadGo.transform.SetParent(hudGo.transform, false);
             var dpadRt = dpadGo.GetComponent<RectTransform>();
-            LinghuUiLayout1to1.PlaceEdgeNative(dpadRt, "bottom-left", 20f, 20f, 311f, 318f);
+            hudLayout.groups.dpad.Place(dpadRt);
             var dpadImg = dpadGo.GetComponent<Image>();
             dpadImg.sprite = registry.GetSprite("ui/commercial-1to1/battle_hud/dpad_compass.png");
             dpadImg.type = Image.Type.Simple;
@@ -811,7 +812,7 @@ namespace Linghu.Editor
             var actionGo = new GameObject("ActionClusterRoot", typeof(RectTransform));
             actionGo.transform.SetParent(hudGo.transform, false);
             var actionRt = actionGo.GetComponent<RectTransform>();
-            LinghuUiLayout1to1.PlaceEdgeNative(actionRt, "bottom-right", 20f, 20f, 486f, 310f);
+            hudLayout.groups.actionCluster.Place(actionRt);
 
             var btnBubble = CreateExactButton("BtnPlaceBubble", actionRt, hudLayout.rects["btnPlaceBubbleInActions"],
                 registry.GetSprite("ui/commercial-1to1/battle_hud/btn_place_bubble.png"), "放泡", LinghuUiTextRole.PrimaryCreamRed, 44);

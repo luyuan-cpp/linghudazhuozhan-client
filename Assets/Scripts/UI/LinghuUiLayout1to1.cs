@@ -12,8 +12,35 @@ namespace Linghu.UI
     /// </summary>
     public static class LinghuUiLayout1to1
     {
+        [Serializable]
+        public sealed class HudGroup
+        {
+            public string anchor;
+            public int[] offset;
+            public int[] size;
+
+            public void Place(RectTransform target)
+            {
+                if (offset == null || offset.Length != 2 || size == null || size.Length != 2 ||
+                    size[0] <= 0 || size[1] <= 0 ||
+                    (anchor != "top-center" && anchor != "bottom-left" && anchor != "bottom-right"))
+                    throw new InvalidDataException("Invalid HUD geometry for " + target.name);
+                PlaceEdgeNative(target, anchor, offset[0], offset[1], size[0], size[1]);
+            }
+        }
+
+        [Serializable]
+        public sealed class HudGroups
+        {
+            public HudGroup topBar;
+            public HudGroup calloutBanner;
+            public HudGroup dpad;
+            public HudGroup actionCluster;
+        }
+
         public sealed class ParsedLayout
         {
+            public HudGroups groups;
             public int masterWidth;
             public int masterHeight;
             public string shellFile;
@@ -38,10 +65,15 @@ namespace Linghu.UI
             rt.anchorMin = new Vector2(0.5f, 0.5f);
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
-            rt.anchoredPosition = Vector2.zero;
+            // On the even-sized reference canvas, snap the upper-left edge
+            // toward the origin for odd native sizes. Leave freely scaled art alone.
+            rt.anchoredPosition = new Vector2(-HalfPixel(w), HalfPixel(h));
             rt.sizeDelta = new Vector2(w, h);
             rt.localScale = Vector3.one;
         }
+
+        private static float HalfPixel(float size) =>
+            size == Mathf.Floor(size) && ((int)size & 1) != 0 ? 0.5f : 0f;
 
         public static void PlaceEdgeNative(RectTransform rt, string anchorKind, float offsetX, float offsetY, float w, float h)
         {
@@ -51,7 +83,7 @@ namespace Linghu.UI
                     rt.anchorMin = new Vector2(0.5f, 1f);
                     rt.anchorMax = new Vector2(0.5f, 1f);
                     rt.pivot = new Vector2(0.5f, 1f);
-                    rt.anchoredPosition = new Vector2(offsetX, -offsetY);
+                    rt.anchoredPosition = new Vector2(offsetX - HalfPixel(w), -offsetY);
                     break;
                 case "bottom-left":
                     rt.anchorMin = new Vector2(0f, 0f);
@@ -86,6 +118,10 @@ namespace Linghu.UI
                 masterHeight = ExtractIntField(json, "masterHeight"),
                 shellFile = ExtractStringField(json, "shellFile")
             };
+
+            string groupsBlock = ExtractObjectBlock(json, "groups");
+            if (!string.IsNullOrEmpty(groupsBlock))
+                parsed.groups = JsonUtility.FromJson<HudGroups>("{" + groupsBlock + "}");
 
             string rectsBlock = ExtractObjectBlock(json, "rects");
             if (!string.IsNullOrEmpty(rectsBlock))
