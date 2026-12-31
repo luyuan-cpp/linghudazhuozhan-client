@@ -1,4 +1,38 @@
 mergeInto(LibraryManager.library, {
+  // The town and the full player use the same versioned, origin-local CacheStorage key.
+  // Never hold a pointer into the WebAssembly heap across a Promise or memory growth.
+  LinghuCityCacheBegin: function (keyPtr, source, size) {
+    var id = (Module['lhCitySerial'] || 0) + 1;
+    Module['lhCitySerial'] = id;
+    var op = {id: id, status: 0};
+    Module['lhCityOp'] = op;
+    try {
+      var key = UTF8ToString(keyPtr);
+      var copy = source ? HEAPU8.slice(source, source + size) : null;
+      window.caches.open('linghu-town-v1').then(function (cache) {
+        if (copy) return cache.put(key, new Response(copy));
+        return cache.match(key).then(function (hit) {
+          return hit && hit.arrayBuffer();
+        });
+      }).then(function (data) {
+        if (!copy && (!data || data.byteLength !== size)) { op.status = -1; return; }
+        if (!copy) op.bytes = new Uint8Array(data);
+        op.status = 1;
+      }).catch(function () { op.status = -1; });
+    } catch (_) { op.status = -1; }
+    return id;
+  },
+  LinghuCityCachePoll: function (id, dest, size) {
+    var op = Module['lhCityOp'];
+    if (!op || op.id !== id) return -1;
+    if (op.status === 0 && size > 0) return 0;
+    Module['lhCityOp'] = null;
+    if (op.bytes) {
+      if (!dest || op.bytes.length !== size) return -1;
+      HEAPU8.set(op.bytes, dest);
+    }
+    return op.status;
+  },
   LinghuSyncCityCache: function () {
     FS.syncfs(false, function (err) {
       if (err) console.warn("City cache persistence unavailable");

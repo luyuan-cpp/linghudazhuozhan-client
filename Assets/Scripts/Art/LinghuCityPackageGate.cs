@@ -145,6 +145,29 @@ namespace Linghu.Art
 #if UNITY_WEBGL && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")]
         private static extern void LinghuSyncCityCache();
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int LinghuCityCacheBegin(string key, byte[] source, int size);
+        [System.Runtime.InteropServices.DllImport("__Internal")]
+        private static extern int LinghuCityCachePoll(int id, [System.Runtime.InteropServices.Out] byte[] dest, int size);
+
+        // Use CacheStorage first so moving between / and /full/ never requires another
+        // download on supported browsers. Keep the Unity cache as a fallback for older builds.
+        private IEnumerator BrowserCache(byte[] source, byte[] dest, Action<bool> done)
+        {
+            int size = (int)Package.bytes;
+            int id = LinghuCityCacheBegin("/cdn/themes/" + Package.url + "?version=" + Package.version, source, size);
+            float deadline = Time.realtimeSinceStartup + 4f;
+            try
+            {
+                while (Time.realtimeSinceStartup < deadline)
+                {
+                    int status = LinghuCityCachePoll(id, dest, size);
+                    if (status != 0) { done(status == 1); yield break; }
+                    yield return null;
+                }
+            }
+            finally { LinghuCityCachePoll(id, null, 0); }
+        }
 #endif
 
         // Keep the browser responsive during managed SHA-256. Cancellation also invalidates suspended enumerators.
@@ -154,7 +177,19 @@ namespace Linghu.Art
             int generation = _generation;
             Progress = KiBPerSecond = 0;
             Phase = CityPhase.Checking;
-            byte[] data = allowDownload ? null : ReadCache();
+            byte[] data = null;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            bool shared = false;
+            if (!allowDownload)
+            {
+                byte[] buffer = new byte[(int)Package.bytes];
+                var read = BrowserCache(null, buffer, ok => shared = ok);
+                using (read as IDisposable)
+                    while (read.MoveNext()) { yield return null; if (generation != _generation) yield break; }
+                if (shared) data = buffer;
+            }
+#endif
+            if (!allowDownload && data == null) data = ReadCache();
             if (!allowDownload && data == null) { Phase = CityPhase.Consent; yield break; }
             if (allowDownload)
             {
@@ -204,7 +239,17 @@ namespace Linghu.Art
                 Phase = allowDownload ? CityPhase.Failed : CityPhase.Consent;
                 yield break;
             }
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (!shared)
+            {
+                var write = BrowserCache(data, null, ok => shared = ok);
+                using (write as IDisposable)
+                    while (write.MoveNext()) { yield return null; if (generation != _generation) yield break; }
+                if (allowDownload && !shared) WriteCache(data);
+            }
+#else
             if (allowDownload) WriteCache(data);
+#endif
             _verified = data;
             Phase = CityPhase.Ready;
             Debug.Log($"CITY_READY {Package.pack} source={(allowDownload ? "cdn" : "cache")} bytes={data.Length}");
