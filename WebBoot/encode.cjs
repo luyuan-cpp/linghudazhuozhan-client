@@ -7,6 +7,16 @@ const cities = JSON.parse(fs.readFileSync(path.join(catalog, 'city_pack_catalog.
 const theme = JSON.parse(fs.readFileSync(path.join(catalog, 'theme_catalog.json')));
 if (theme.default_theme !== 'dao_q' || theme.orientation !== 'landscape')
   throw Error('Missing approved town layout for requested build');
+// Full Unity consumes the same build flag. Keep the cache key independent of CDN origin.
+let cityBase;
+if (process.env.LH_CITY_CDN_BASE?.trim()) {
+  const url = new URL(process.env.LH_CITY_CDN_BASE.trim());
+  const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if ((url.protocol !== 'https:' && !(loopback && url.protocol === 'http:')) ||
+      url.username || url.password || url.search || url.hash)
+    throw Error('City CDN requires an HTTPS path without credentials, query or fragment');
+  cityBase = url.href.replace(/\/+$/, '');
+}
 const layout = {}, art = {};
 const jobs = [];
 function add(id, rel, width, quality = 82) {
@@ -59,7 +69,11 @@ for (const id of ['bubble-place','bubble-burst','ui-click']) {
 (async () => {
   for (const run of jobs) await run();
   const selected = cities.cities.filter(c => c.theme === theme.default_theme);
-  if (cities.schema !== 1 || selected.length !== 4 || selected.filter(c=>c.startup && c.city_id==='main').length!==1)
+  if (cities.schema !== 1 || selected.length !== 4 || selected.filter(c=>c.startup).length!==1 ||
+      ['main','desert','pig','exploration'].some(id => !selected.some(c => c.city_id===id &&
+        c.startup===(id==='main') && c.pack==='pack_'+c.theme+'_city_'+id &&
+        /^[a-zA-Z0-9_-]{1,64}$/.test(c.version) && /^[0-9a-f]{64}$/.test(c.sha256) &&
+        c.url===c.sha256+'/'+c.pack+'.zip' && c.bytes>0 && c.bytes<=16777216 && c.file_count>0)))
     throw Error('Missing city catalog');
-  fs.writeFileSync(path.join(out,'town.json'),JSON.stringify({heroes,layout,art,sounds,cities:selected}));
+  fs.writeFileSync(path.join(out,'town.json'),JSON.stringify({heroes,layout,art,sounds,cities:selected,cityBase}));
 })().catch(e => { console.error(e); process.exitCode=1; });

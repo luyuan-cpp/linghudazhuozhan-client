@@ -8,7 +8,7 @@ const commands={8:'place_bubble',16:'kick_bubble',32:'push_box',64:'use_needle',
 const ink='#38250d', cream='#fff8d8', W=1920,H=1080;
 
 export async function start() {
-  const {layout:L, heroes, art:files, cities, sounds} = await (await fetch('town.json')).json();
+  const {layout:L, heroes, art:files, cities, cityBase, sounds} = await (await fetch('town.json')).json();
   const c=document.getElementById('game'), ctx=c.getContext('2d',{alpha:false});
   const art={}, audio={};
   await Promise.all(Object.entries(files).map(async ([key,url])=>{
@@ -47,7 +47,7 @@ export async function start() {
   function dialog(heading,subtitle,body,action,label,cancel=close,back='返回大厅') {
     dialogState={heading,subtitle,body,action,label,cancel,back}; focus=-1;draw();
   }
-  const gate=cityGate(cities,art,dialog,close);
+  const gate=cityGate(cities,art,dialog,close,cityBase);
   function modal() {
     const d=dialogState;
     ctx.fillStyle='rgba(0,0,0,.8)';ctx.fillRect(0,0,W,H);targets.length=0;

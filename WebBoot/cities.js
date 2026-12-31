@@ -41,9 +41,9 @@ async function decode(bytes, city) {
   } catch(e) { Object.values(images).forEach(image=>image.close()); throw e; }
 }
 
-export function cityGate(catalog, art, dialog, close) {
+export function cityGate(catalog, art, dialog, close, cityBase='/cdn/themes') {
   let active;
-  const cache = window.caches ? caches.open('linghu-town-v1').catch(()=>null) : Promise.resolve(null);
+  const cache = Promise.resolve().then(()=>window.caches.open('linghu-town-v1')).catch(()=>null);
   function cancel() { active?.abort(); active=null; close(); }
 
   async function travel(id, enter, download=false) {
@@ -54,8 +54,8 @@ export function cityGate(catalog, art, dialog, close) {
     const size = city.bytes<1048576 ? (city.bytes/1024).toFixed(1)+' KiB' : (city.bytes/1048576).toFixed(2)+' MiB';
     const prompt = (body,action,label) => dialog(city.city_name,'城镇资源包 · '+size,body,
       action,label,cancel,action?'暂不进入':'取消下载');
-    const url='/cdn/themes/'+city.url, key=url+'?version='+encodeURIComponent(city.version);
-    let images;
+    const url=cityBase+'/'+city.url, key='/cdn/themes/'+city.url+'?version='+encodeURIComponent(city.version);
+    let images, timeout;
     try {
       if(!/^[0-9a-f]{64}$/.test(city.sha256) || city.url!==city.sha256+'/'+city.pack+'.zip' ||
          city.bytes<=0 || city.bytes>16777216) throw Error('City manifest');
@@ -80,6 +80,7 @@ export function cityGate(catalog, art, dialog, close) {
       }
       if(download) {
         const start=performance.now();
+        timeout=setTimeout(()=>op.abort(),45000);
         const response=await fetch(url,{signal:op.signal,redirect:'error',cache:'no-store'});
         if(response.status!==200) throw Error('HTTP '+response.status);
         const reader=response.body.getReader(), buffer=new Uint8Array(city.bytes);
@@ -94,6 +95,7 @@ export function cityGate(catalog, art, dialog, close) {
           prompt('正在下载  '+Math.floor(100*received/city.bytes)+'%\n'+rate+' KiB/s',null,'准备中');
         }
         if(active!==op) return;
+        clearTimeout(timeout);
         if(received!==city.bytes) throw Error('City incomplete');
         prompt('下载完成，正在校验资源…',null,'校验中');
         bytes=buffer.buffer;
@@ -111,7 +113,7 @@ export function cityGate(catalog, art, dialog, close) {
       console.warn('City download failed',e.message);
       prompt('下载或校验失败。\n检查网络后可重试。',()=>travel(id,enter,true),'重新下载');
       return;
-    }
+    } finally { clearTimeout(timeout); }
     active=null; close(); enter();
   }
   return {travel,cancel};
