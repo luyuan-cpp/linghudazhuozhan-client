@@ -44,6 +44,7 @@ namespace Linghu.Gameplay
             if (snap.phase == "finished")
             {
                 HideSquad();
+                _squadHud = $"2v2 · {team} · 对局结束";
                 _squadResult = $"\n{team}  救援 {me.rescues + ally.rescues} 次" + (me.combo_used ? " · 双葫开阵" : "");
                 return;
             }
@@ -53,8 +54,9 @@ namespace Linghu.Gameplay
                 _squadButton.name = "SquadAction";
                 ((RectTransform)_squadButton.transform).anchoredPosition += new Vector2(0, -210);
                 _squadLabel = _squadButton.GetComponentInChildren<TMP_Text>(true);
-                _squadLabel.enableAutoSizing = true;
-                _squadLabel.fontSizeMin = 18;
+                _squadLabel.enableAutoSizing = false;
+                _squadLabel.fontSize = 24;
+                _squadLabel.overflowMode = TextOverflowModes.Overflow;
                 _squadButton.onClick = new Button.ButtonClickedEvent();
                 _squadButton.onClick.AddListener(SendSquad);
             }
@@ -67,7 +69,7 @@ namespace Linghu.Gameplay
             else if (ally.state == "trapped")
             {
                 if (me.needles > 0) _squadCommand = "rescue";
-                label = (me.needles > 0 ? "飞针救援 R " : "靠近救援 ") + $"{ally.trapped_sec:F1}s";
+                label = (me.needles > 0 ? "飞针 R " : "靠近救援 ") + $"{ally.trapped_sec:F1}s";
                 _squadHint = me.needles > 0 ? "消耗一根针，立即救出队友" : "走到队友身边即可救援";
             }
             else if (me.combo_used) label = me.shield_ticks > 0 ? $"护盾 {me.shield_ticks / 20f:F1}s" : "已合体";
@@ -80,6 +82,12 @@ namespace Linghu.Gameplay
             }
             else label = $"合体 {Mathf.Max(0, 8 - snap.tick / 20)}s";
             _squadLabel.text = label;
+            if (_squadHint != null && calloutBanner != null && calloutText != null)
+            {
+                calloutText.text = _squadHint;
+                calloutBanner.SetActive(true);
+                _calloutTimer = 0.25f;
+            }
             _squadButton.interactable = _squadCommand != null;
             _squadHud = $"2v2 · {team} · 剩余 {snap.remaining_sec:F1}s · 针 {me.needles} · 救援 {me.rescues}";
         }

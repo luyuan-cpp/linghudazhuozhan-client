@@ -464,6 +464,11 @@ namespace Linghu.Gameplay
         private void HandleBattleConnected()
         {
             StopAutoReconnect();
+            if (calloutText != null && calloutText.text.StartsWith("网络波动"))
+            {
+                _calloutTimer = 0f;
+                if (calloutBanner != null) calloutBanner.SetActive(false);
+            }
             SetNetStateBadge("online");
         }
 
