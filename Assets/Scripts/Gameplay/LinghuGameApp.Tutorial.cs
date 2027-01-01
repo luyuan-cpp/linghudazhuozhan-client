@@ -118,6 +118,11 @@ namespace Linghu.Gameplay
                     target = btnUseNeedle;
                     hint = me.needles > 0 ? "被困了！点针自救" : "针已用完，等待队友救援";
                 }
+                else if (_squadHint != null)
+                {
+                    hint = _squadHint;
+                    target = _squadButton;
+                }
                 else if (elapsed < 9 && !_guideMoved && !_guidePlaced)
                 {
                     hint = "1/4  按方向键，走出起点";

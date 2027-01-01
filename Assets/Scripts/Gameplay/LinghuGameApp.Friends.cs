@@ -13,7 +13,9 @@ namespace Linghu.Gameplay
         private const string PartyIcon = "ui/spring-mode-badges-v1/classic.png";
         [Serializable] private struct PartyRequest
         {
-            public bool friend_room, ready;
+            public bool friend_room, ready, two_vs_two;
+            public string partner_id;
+            public int team_revision;
             public string room_code, room_id, mode, map_id, affix;
         }
 
@@ -22,6 +24,8 @@ namespace Linghu.Gameplay
         {
             public string room_code, room_id, host_user_id, mode, map_id, status, affix;
             public RoomMemberDto[] members;
+            public bool two_vs_two;
+            public int team_revision;
         }
         [Serializable] private struct PartyResponse { public bool ok; public PartyRoom room; }
 #pragma warning restore 0649
@@ -46,8 +50,8 @@ namespace Linghu.Gameplay
         private void PartyMenu()
         {
             OpenFeatureModal("好友开黑", "好友房 · 2 至 4 人", "六位房间码",
-                "建房后把六位码分享给好友。\n全员准备后，由房主开战。\n也可以输入好友发来的房间码。",
-                PartyIcon, "创建房间", () => { _inviteMap = _citySelection; PickPartyMap(); });
+                "切换模式可选 2v2 组队。\n全员准备后，由房主开战。\n也可以输入好友发来的房间码。",
+                PartyIcon, "创建房间", () => { _inviteMap = _citySelection * 2; PickPartyMap(); });
             Alternate("输入房间码", () => CodeEntry(""));
         }
 
@@ -59,18 +63,19 @@ namespace Linghu.Gameplay
 
         private void PickPartyMap()
         {
-            bool coop = _inviteMap == ClassicCities.Length;
-            string id = coop ? "exploration" : ClassicCities[_inviteMap];
+            bool coop = _inviteMap == ClassicCities.Length * 2;
+            bool duo = _inviteMap % 2 == 1;
+            string id = coop ? "exploration" : ClassicCities[_inviteMap / 2];
             var city = CityCatalog.Find(remoteLoader.cityCatalogJson, id);
             string mode = coop ? "coop_expedition" : "classic_pvp";
-            OpenFeatureModal("创建房间", coop ? "合作探险" : "经典竞技", city.city_name,
+            OpenFeatureModal("创建房间", coop ? "合作探险" : duo ? "2v2 组队 · 满四人开战" : "经典竞技 · 下个模式为 2v2", city.city_name,
                 city.city_name + "\n先备好地图，再邀请好友。\n房间码有效期 15 分钟。", PartyIcon, "确认建房", () =>
                 {
-                    if (!coop) _citySelection = _inviteMap;
-                    PrepareParty(new PartyRequest { friend_room = true, mode = mode, map_id = MapId(mode),
+                    if (!coop) _citySelection = _inviteMap / 2;
+                    PrepareParty(new PartyRequest { friend_room = true, two_vs_two = duo, mode = mode, map_id = MapId(mode),
                         affix = coop ? "treasure_drop" : "chain_fire" });
                 });
-            Alternate("切换地图", () => { _inviteMap = (_inviteMap + 1) % (ClassicCities.Length + 1); PickPartyMap(); });
+            Alternate("切换模式", () => { _inviteMap = (_inviteMap + 1) % (ClassicCities.Length * 2 + 1); PickPartyMap(); });
         }
 
         private void CodeEntry(string seed)
@@ -155,29 +160,42 @@ namespace Linghu.Gameplay
             }
             _party = response.room;
             OpenFeatureModal("好友房", "", "", "", PartyIcon, "准备", null);
-            Alternate("复制邀请", () =>
-            {
-                _platform.ShareFriendRoomInvite(_party.room_code, _party.mode);
-                featureModalCaptionText.text = "邀请码 " + _party.room_code;
-            });
             RefreshParty();
             StartCoroutine(WatchParty(_partyGeneration));
         }
 
         private bool PartyHost => _party.host_user_id == _profile.user_id;
-        private bool CanStartParty => _party.members.Length >= 2 && Array.TrueForAll(_party.members, m => m.ready);
+        private bool CanStartParty => _party.members.Length >= (_party.two_vs_two ? 4 : 2) && Array.TrueForAll(_party.members, m => m.ready);
         private bool MyReady => Array.Exists(_party.members, m => m.user_id == _profile.user_id && m.ready);
 
         private void RefreshParty()
         {
             featureModalSubtitleText.text = $"房间码  {_party.room_code}    ·    {_party.members.Length}/4    ·    关闭即退出";
-            featureModalCaptionText.text = PartyHost ? "我是房主" : "等待房主开战";
+            bool full = _party.two_vs_two && _party.members.Length == 4;
+            featureModalCaptionText.text = _party.two_vs_two ? (full ? "2v2 · 换队需重新准备" : "2v2 · 等待满员")
+                : PartyHost ? "我是房主" : "等待房主开战";
+            if (full && PartyHost) Alternate("换搭档", NextPartner);
+            else Alternate("复制邀请", ShareParty);
             featureModalBodyText.richText = false;
             featureModalBodyText.text = string.Join("\n", Array.ConvertAll(_party.members, m =>
+                (_party.two_vs_two ? (m.team_id == 1 ? "青 " : "朱 ") : "") +
                 (m.user_id == _party.host_user_id ? "房主 " : m.ready ? "已准备 " : "未准备 ") +
                 (m.user_id == _profile.user_id ? "我" : m.nickname)));
             btnFeatureModalConfirm.GetComponentInChildren<TMP_Text>(true).text = PartyHost ? "开战" : MyReady ? "取消准备" : "准备";
-            btnFeatureModalConfirm.interactable = !_partyBusy && _party.status == "waiting" && (!PartyHost || CanStartParty);
+            btnFeatureModalConfirm.interactable = !_partyBusy && _party.status == "waiting" && (!_party.two_vs_two || full) && (!PartyHost || CanStartParty);
+        }
+
+        private void ShareParty()
+        {
+            _platform.ShareFriendRoomInvite(_party.room_code, _party.mode);
+        }
+
+        private void NextPartner()
+        {
+            if (_partyBusy || !PartyHost || _party.members.Length != 4) return;
+            int current = Array.FindIndex(_party.members, m => m.user_id != _party.host_user_id && m.team_id == 1);
+            // Host occupies the first seat throughout the lifetime of an invite.
+            StartCoroutine(PartyAction(_partyGeneration, "partner", _party.members[current % 3 + 1].user_id));
         }
 
         private void ConfirmModal()
@@ -218,17 +236,17 @@ namespace Linghu.Gameplay
         }
 
         private int _partyRevision;
-        private IEnumerator PartyAction(int generation, string route)
+        private IEnumerator PartyAction(int generation, string route, string partner = null)
         {
             _partyBusy = true;
             _partyRevision++;
             string id = _party.room_id;
             btnFeatureModalConfirm.interactable = false;
             btnFeatureModalCloseX.interactable = false;
-            if (route == "ready")
+            if (route == "ready" || route == "partner")
             {
-                yield return networkClient.PostJson<PartyRequest, PartyResponse>("/api/v1/rooms/ready",
-                    new PartyRequest { room_id = id, ready = !MyReady },
+                yield return networkClient.PostJson<PartyRequest, PartyResponse>("/api/v1/rooms/" + route,
+                    new PartyRequest { room_id = id, ready = !MyReady, partner_id = partner, team_revision = _party.team_revision },
                     (ok, data, _) => { if (ok && data.ok && generation == _partyGeneration) _party = data.room; });
             }
             else

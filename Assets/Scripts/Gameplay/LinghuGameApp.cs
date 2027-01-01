@@ -163,6 +163,7 @@ namespace Linghu.Gameplay
         private void Update()
         {
             ReadCode();
+            ReadSquadInput();
             if (_calloutTimer > 0f)
             {
                 _calloutTimer -= Time.unscaledDeltaTime;
@@ -309,6 +310,7 @@ namespace Linghu.Gameplay
         private void ShowLobby()
         {
             HideGuide();
+            HideSquad();
             ResetCityRequest();
             arenaView?.BindCity(null, null);
             StopAutoReconnect();
@@ -907,6 +909,7 @@ namespace Linghu.Gameplay
 
             int bCount = snap.bubbles != null ? snap.bubbles.Length : 0;
             DispatchSnapshotEventsUiAndAudio(snap, !_sandbox.IsActive);
+            SquadStep(snap);
             GuideStep(snap);
             if (!_sandbox.IsActive && (snap.events == null || snap.events.Length == 0) && bCount > _prevBubbleCount)
                 audioController?.PlaySfx("bubble-place");
@@ -926,7 +929,7 @@ namespace Linghu.Gameplay
                     snap.mode == "box_push" ? "推箱" : snap.mode == "soccer_kick" ? "踢泡" : "经典竞技"));
             if (battleHudText != null)
             {
-                battleHudText.text = $"{modeZh}{duelTag}{diffTag}{puzzleTag} · 剩余 {snap.remaining_sec:F1}s · 角色 {pCount} · 泡泡 {bCount} · 波次 {snap.wave}{bossLine}";
+                battleHudText.text = _squadHud ?? $"{modeZh}{duelTag}{diffTag}{puzzleTag} · 剩余 {snap.remaining_sec:F1}s · 角色 {pCount} · 泡泡 {bCount} · 波次 {snap.wave}{bossLine}";
             }
             if (snap.phase == "finished" && settlementPanel != null && !settlementPanel.activeSelf)
             {
@@ -957,6 +960,7 @@ namespace Linghu.Gameplay
                 if (settlementText != null)
                 {
                     settlementText.text = won ? "大获全胜！" : (lost ? "再接再厉！" : "势均力敌！");
+                    settlementText.text += _squadResult;
                     if (!_sandbox.IsActive && _profile.single_match_trial_item == TrialBubble)
                     {
                         _profile.single_match_trial_item = "";
@@ -991,6 +995,8 @@ namespace Linghu.Gameplay
                     case "boss_telegraph": ShowCallout("首领蓄力施法！速走位或踩地图机关破招"); break;
                     case "boss_enrage": ShowCallout("首领狂暴！注意脚下预警光圈"); break;
                     case "boss_trigger_stun": ShowCallout("机关命中！首领陷入眩晕"); break;
+                    case "combo_cast": ShowCallout("双葫开阵！破箱并抵御水波 2.5 秒"); break;
+                    case "rescued": ShowCallout("救援成功！"); break;
                     case "bond_rescue": ShowCallout("金兰同心救援成功！"); break;
                     case "celebration_firework": ShowCallout("全房同乐庆功烟花绽放！"); break;
                 }
@@ -1006,6 +1012,7 @@ namespace Linghu.Gameplay
                     case "minion_trap": audioController.PlaySfx("trapped"); break;
                     case "needle_escape": audioController.PlaySfx("needle"); break;
                     case "rescued":
+                    case "combo_cast":
                     case "bond_rescue": audioController.PlaySfx("rescued"); break;
                     case "respawn":
                     case "coop_revive": audioController.PlaySfx("respawn"); break;

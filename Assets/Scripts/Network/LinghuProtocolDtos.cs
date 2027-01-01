@@ -530,6 +530,8 @@ namespace Linghu.Network
         public string facing;
         public string state;
         public float trapped_sec;
+        public int shield_ticks, combo_ticks;
+        public bool combo_ready, combo_used;
         public float speed;
         public int max_bubbles;
         public int power;

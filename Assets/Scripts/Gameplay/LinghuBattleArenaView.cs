@@ -638,6 +638,16 @@ namespace Linghu.Gameplay
                             AddTrauma(0.32f);
                         }
                         break;
+                    case "combo_cast":
+                        foreach (string id in new[] { ev.actor_id, ev.detail })
+                            if (TryFindPlayerPos(snap, id, out Vector2 pos))
+                            {
+                                _playerPopTimer[id] = 0.22f;
+                                SpawnVfx(pos, BondArcUpperFrames, 0.55f, 2.25f, 16, Color.white);
+                                SpawnVfx(pos, BondArcLowerFrames, 0.55f, 2.25f, 16, Color.white);
+                            }
+                        AddTrauma(0.30f);
+                        break;
                     case "rescued":
                     case "needle_escape":
                     case "bond_rescue":
@@ -1032,6 +1042,28 @@ namespace Linghu.Gameplay
                                 FitSpriteToTile(csr, p.companion_stage >= 2 ? 0.56f : 0.44f);
                                 csr.sortingOrder = SortOrderForY(pp.y, 7);
                             }
+                        }
+                    }
+
+                    if (snap.mode == "classic_pvp" && snap.players.Length == 4 && p.state != "dead")
+                    {
+                        // One mark for jade, two for vermilion, gold for the local hero.
+                        for (int mark = 0; mark < p.team_id && mark < 2; mark++)
+                        {
+                            var pip = RentDynamic();
+                            pip.sprite = _pickupCapSprite;
+                            pip.transform.position = GridToWorld(pp.x + (p.team_id == 1 ? 0 : mark * 0.34f - 0.17f), pp.y + 0.38f);
+                            FitSpriteToTile(pip, 0.54f);
+                            pip.color = p.user_id == _localUserId ? Color.yellow : p.team_id == 1 ? Color.cyan : new Color(1f, 0.3f, 0.2f);
+                            pip.sortingOrder = SortOrderForY(pp.y, 10);
+                        }
+                        if (p.shield_ticks > 0)
+                        {
+                            var aura = RentDynamic();
+                            aura.sprite = artRegistry.GetSprite(BondArcUpperFrames[0]);
+                            aura.transform.position = GridToWorld(pp.x, pp.y);
+                            FitSpriteToTile(aura, 1.85f + 0.1f * Mathf.Sin(Time.time * 8f));
+                            aura.sortingOrder = SortOrderForY(pp.y, 11);
                         }
                     }
 
