@@ -58,7 +58,12 @@ namespace Linghu.Platform
         public virtual bool ShareFriendRoomInvite(string roomId, string modeName)
         {
             if (string.IsNullOrWhiteSpace(roomId)) return false;
-            GUIUtility.systemCopyBuffer = $"《灵葫大作战》房间号 {roomId}（{modeName}），随时开黑零门槛！";
+            if (!System.Text.RegularExpressions.Regex.IsMatch(roomId, @"^[1-9][0-9]{5}$")) return false;
+            string link = "";
+            if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page) &&
+                (page.Scheme == "https" || page.IsLoopback))
+                link = " " + page.GetLeftPart(UriPartial.Path) + "?room=" + roomId;
+            GUIUtility.systemCopyBuffer = $"《灵葫大作战》房间码 {roomId}{link}";
             return true;
         }
 

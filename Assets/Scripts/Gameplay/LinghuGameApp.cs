@@ -151,6 +151,8 @@ namespace Linghu.Gameplay
             ShowLobby();
             SetRedlineBanner("不肝·不氪·不像上班·随时玩 | 0数值外观直购 | 通行证永不过期 | 1-4人随时开黑");
             ShowLobbyHint();
+            var invite = System.Text.RegularExpressions.Regex.Match(Application.absoluteURL ?? "", @"[?&]room=([1-9][0-9]{5})(?:[&#]|$)");
+            if (invite.Success) CodeEntry(invite.Groups[1].Value);
         }
 
         public void ShowLobbyHint()
@@ -160,6 +162,7 @@ namespace Linghu.Gameplay
 
         private void Update()
         {
+            ReadCode();
             if (_calloutTimer > 0f)
             {
                 _calloutTimer -= Time.unscaledDeltaTime;
@@ -181,7 +184,17 @@ namespace Linghu.Gameplay
         {
             if (btnLogin != null) btnLogin.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickLogin(); });
             if (btnOfflinePractice != null) btnOfflinePractice.onClick.AddListener(() => { audioController?.PlayUiClick(); ChooseCity(false); });
-            if (btnQuickMatch != null) btnQuickMatch.onClick.AddListener(() => { audioController?.PlayUiClick(); ChooseCity(true); });
+            if (btnQuickMatch != null)
+            {
+                btnQuickMatch.GetComponentInChildren<TMP_Text>(true).text = "好友开黑";
+                btnQuickMatch.onClick.AddListener(() =>
+                {
+                    audioController?.PlayUiClick();
+                    OpenFeatureModal("联机竞技", "好友开黑 · 快速竞技", "好友房",
+                        "与好友一起竞技或合作探险。\n也可以单人快速开局。", PartyIcon, "好友开黑", PartyMenu);
+                    Alternate("快速竞技", () => ChooseCity(true));
+                });
+            }
             if (btnCoopExpedition != null) btnCoopExpedition.onClick.AddListener(() =>
             {
                 audioController?.PlayUiClick();
@@ -198,7 +211,7 @@ namespace Linghu.Gameplay
             if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("15×13 自证残局工坊", "作者亲自打通才可发布 · 零数值益智解谜", "玩家自证残局挑战", "【公平解谜创意工坊】\n• 自由摆放 15×13 格石墙、木箱与限定泡泡数\n• 独创「自证机制」：作者必须通过权威服亲自通关才可自动发布\n• 挑战玩家精选残局零体力消耗，通关可为作者点赞", "ui/spring-mode-badges-v1/push.png", "开局挑战残局", OnClickWorkshopPlay); });
             if (btnFeatureModalCancel != null) btnFeatureModalCancel.onClick.AddListener(() => { audioController?.PlayUiClick(); CityCancelOrCycle(); });
             if (btnFeatureModalCloseX != null) btnFeatureModalCloseX.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
-            if (btnFeatureModalConfirm != null) btnFeatureModalConfirm.onClick.AddListener(() => { audioController?.PlayUiClick(); var act = _featureModalAction; CloseFeatureModal(); act?.Invoke(); });
+            if (btnFeatureModalConfirm != null) btnFeatureModalConfirm.onClick.AddListener(() => { audioController?.PlayUiClick(); ConfirmModal(); });
             if (heroCardButtons != null)
             {
                 for (int i = 0; i < heroCardButtons.Length; i++)
@@ -218,7 +231,7 @@ namespace Linghu.Gameplay
                 }
             }
             if (btnToggleMute != null) btnToggleMute.onClick.AddListener(() => { audioController?.ToggleMute(); UpdateMuteIcon(); SetStatus(audioController != null && audioController.IsMuted ? "已静音" : "声音已开启"); });
-            if (btnClarityMode != null) btnClarityMode.onClick.AddListener(() => { audioController?.PlayUiClick(); OnClickToggleClarity(); });
+            if (btnClarityMode != null) btnClarityMode.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenSettings(); });
             if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(TriggerPlaceBubble);
             if (btnUseNeedle != null) btnUseNeedle.onClick.AddListener(TriggerUseNeedle);
             if (btnKickBubble != null) btnKickBubble.onClick.AddListener(() => inputController?.TriggerVirtualKick());
@@ -295,6 +308,7 @@ namespace Linghu.Gameplay
 
         private void ShowLobby()
         {
+            HideGuide();
             ResetCityRequest();
             arenaView?.BindCity(null, null);
             StopAutoReconnect();
@@ -341,6 +355,7 @@ namespace Linghu.Gameplay
             SetNetStateBadge("online");
             if (lobbyPanel != null) lobbyPanel.SetActive(false);
             if (battleHudPanel != null) battleHudPanel.SetActive(true);
+            BeginGuide();
             if (settlementPanel != null) settlementPanel.SetActive(false);
             if (featureModalPanel != null) featureModalPanel.SetActive(false);
             if (hudCanvasGroup != null)
@@ -376,7 +391,7 @@ namespace Linghu.Gameplay
         {
             if (btnClarityMode == null) return;
             var txt = btnClarityMode.GetComponentInChildren<TMP_Text>();
-            if (txt != null) txt.text = _clarityMode ? "纯净:开" : "纯净:关";
+            if (txt != null) txt.text = "设置";
         }
 
         public void OpenFeatureModal(string title, string subtitle, string caption, string body, string spriteKey, string confirmLabel, System.Action onConfirm)
@@ -411,6 +426,7 @@ namespace Linghu.Gameplay
 
         public void CloseFeatureModal()
         {
+            CloseParty();
             ResetCityRequest();
             _featureModalAction = null;
             if (featureModalPanel != null) featureModalPanel.SetActive(false);
@@ -648,7 +664,7 @@ namespace Linghu.Gameplay
                     yield break;
                 }
                 PlatformAuthTicket ticket = default;
-                yield return _platform.Login("linghu_player_01", _heroNames[_heroIndex], result => ticket = result);
+                yield return _platform.Login(GuestId(), _heroNames[_heroIndex], result => ticket = result);
                 if (string.IsNullOrWhiteSpace(ticket.token))
                 {
                     SetStatus("未取得登录凭证，请重试");
@@ -661,7 +677,7 @@ namespace Linghu.Gameplay
 
         private IEnumerator SendLogin(PlatformAuthTicket ticket)
         {
-            var req = new LoginReqDto { user_id = ticket.userId, nickname = ticket.nickname, platform = ticket.platformId, channel_ticket = ticket.token };
+            var req = new LoginReqDto { user_id = ticket.userId, nickname = ticket.nickname, platform = ticket.platformId, channel_ticket = ticket.token == $"ticket_{ticket.platformId}_{ticket.userId}" ? "" : ticket.token };
             yield return networkClient.PostJson<LoginReqDto, LoginRespDto>("/api/v1/auth/login", req, (ok, resp, err) =>
             {
                 if (!ok || !resp.ok)
@@ -671,6 +687,7 @@ namespace Linghu.Gameplay
                 }
                 networkClient.AuthToken = resp.token;
                 _profile = resp.profile;
+                SyncGuide();
                 _clarityMode = _profile.competitive_clarity_mode;
                 if (arenaView != null) arenaView.competitiveClarityMode = _clarityMode;
                 UpdateClarityButtonLabel();
@@ -704,7 +721,6 @@ namespace Linghu.Gameplay
             {
                 if (!ok || !resp.ok) { SetStatus("建房失败：" + err); return; }
                 _activeRoomId = resp.room.room_id;
-                _platform.ShareFriendRoomInvite(_activeRoomId, mode);
                 StartCoroutine(networkClient.PostJson<RoomStartReqDto, RoomStartRespDto>("/api/v1/rooms/start",
                     new RoomStartReqDto { room_id = _activeRoomId }, (sok, sresp, serr) =>
                     {
@@ -891,6 +907,7 @@ namespace Linghu.Gameplay
 
             int bCount = snap.bubbles != null ? snap.bubbles.Length : 0;
             DispatchSnapshotEventsUiAndAudio(snap, !_sandbox.IsActive);
+            GuideStep(snap);
             if (!_sandbox.IsActive && (snap.events == null || snap.events.Length == 0) && bCount > _prevBubbleCount)
                 audioController?.PlaySfx("bubble-place");
             _prevBubbleCount = bCount;

@@ -43,6 +43,7 @@ namespace Linghu.Network
         public IEnumerator GetJson<T>(string path, Action<bool, T, string> cb)
         {
             using var req = UnityWebRequest.Get(PlatformBaseUrl.TrimEnd('/') + path);
+            req.timeout = 12;
             if (!string.IsNullOrEmpty(AuthToken))
                 req.SetRequestHeader("Authorization", "Bearer " + AuthToken);
             yield return req.SendWebRequest();
@@ -67,6 +68,7 @@ namespace Linghu.Network
             byte[] raw = Encoding.UTF8.GetBytes(json);
             using var req = new UnityWebRequest(PlatformBaseUrl.TrimEnd('/') + path, UnityWebRequest.kHttpVerbPOST);
             req.uploadHandler = new UploadHandlerRaw(raw);
+            req.timeout = 12;
             req.downloadHandler = new DownloadHandlerBuffer();
             req.SetRequestHeader("Content-Type", "application/json");
             if (!string.IsNullOrEmpty(AuthToken))
