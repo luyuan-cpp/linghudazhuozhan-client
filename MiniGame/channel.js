@@ -24,7 +24,7 @@ exports.channel = function channel(sdk, config, status, snapshot) {
   }
   async function exchange() {
     const data=await identity.exchange(sdk, config, call, request);
-    session={token:data.token,user:data.profile.user_id,expires:data.expires_at};
+    session={token:data.token,user:data.profile.user_id,done:data.profile.tutorial_done,expires:data.expires_at};
   }
   function valid() { return !!session && session.expires>Date.now()/1000+30; }
   async function login() {
@@ -103,6 +103,9 @@ exports.channel = function channel(sdk, config, status, snapshot) {
   function send(cmd,dir='') {
     if(open && socket) socket.send({data:JSON.stringify({cmd,dir,seq:++sequence})});
   }
-  return {login,play,stop,send,get loggedIn(){return valid();},
+  return {login,play,stop,send,get user(){return session?.user;},get tutorialDone(){return session?.done;},
+    async api(route,data){await login();return request(route,data,session.token);},
+    connect(id,ticket){stop();room=id;retries=sequence=0;attach(ticket,serial);},
+    get loggedIn(){return valid();},
     move(dir){if(open && lastMove!==dir) {lastMove=dir;send(dir?'move':'stop',dir);}}};
 };

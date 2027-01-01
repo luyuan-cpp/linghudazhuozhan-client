@@ -2,12 +2,13 @@
 const local = ['localhost','127.0.0.1','[::1]'].includes(location.hostname);
 const base = local ? 'http://127.0.0.1:19480' : location.origin;
 export function network(status, snapshot) {
-  let token, user, room, socket, serial=0, seq=0, lastMove, reconnects;
+  let token, user, done, room, socket, serial=0, seq=0, lastMove, reconnects;
   async function post(route, data) {
     const headers={'Content-Type':'application/json'};
     if(token) headers.Authorization='Bearer '+token;
     const response=await fetch(base+'/api/v1/'+route,{method:'POST',headers,body:JSON.stringify(data),
       signal:AbortSignal.timeout(10000),redirect:'error'});
+    if(response.status===401) token=null;
     if(!response.ok) throw Error('HTTP '+response.status);
     const result=await response.json();
     if(!result.ok) throw Error('Service error');
@@ -20,7 +21,7 @@ export function network(status, snapshot) {
     const id=localStorage.getItem('lh-web-guest') || 'town_'+crypto.randomUUID().replaceAll('-','').slice(0,16);
     const r=await post('auth/login',{user_id:id,nickname:'灵葫道友',platform:'webgl'});
     localStorage.setItem('lh-web-guest',id);
-    token=r.token; user=r.profile.user_id;
+    token=r.token; user=r.profile.user_id; done=r.profile.tutorial_done;
   }
   function stop() {
     serial++; room=null; lastMove=null;
@@ -74,7 +75,9 @@ export function network(status, snapshot) {
   function send(cmd,dir='') {
     if(socket?.readyState===WebSocket.OPEN) socket.send(JSON.stringify({cmd,dir,seq:++seq}));
   }
-  return {login,stop,play,get loggedIn(){return !!token;},move(dir) {
+  return {login,stop,play,api:post,get user(){return user;},get tutorialDone(){return done;},
+    connect(id,ticket) {stop(); room=id;seq=reconnects=0;attach(ticket,serial);},
+    get loggedIn(){return !!token;},move(dir) {
     if(dir!==lastMove && socket?.readyState===WebSocket.OPEN) {
       lastMove=dir;send(dir?'move':'stop',dir);
     }

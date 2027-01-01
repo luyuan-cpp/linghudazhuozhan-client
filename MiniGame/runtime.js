@@ -83,6 +83,12 @@ exports.start = async function start(sdk, config, manifest) {
   const c={style:{},getBoundingClientRect:()=>box,focus(){},setPointerCapture(){}};
   const events={addEventListener(name,fn){if(name==='blur')this.blur=fn;}};
   const ready=view({manifest,art,c,ctx,events,navigator:{},mini:true,
+    storage:{getItem:k=>sdk.getStorageSync(k),setItem:(k,v)=>sdk.setStorageSync(k,v)},
+    inviteCode:sdk.getLaunchOptionsSync?.()?.query?.room,
+    share:code=>{
+      if(sdk.shareAppMessage) return sdk.shareAppMessage({title:'灵葫大作战 · 房间码 '+code,query:'room='+code});
+      return new Promise((success,fail)=>sdk.setClipboardData({data:code,success,fail}));
+    },
     playSound:key=>{const a=audio[key];if(a){a.stop();a.play();}},
     network:(...args)=>channel(sdk,config,...args),cityGate:(...args)=>packages(sdk,...args)});
   for(const [type,action] of [['Start','down'],['Move','move'],['End','up'],['Cancel','cancel']])
@@ -93,4 +99,5 @@ exports.start = async function start(sdk, config, manifest) {
     });
   sdk.onHide(()=>{events.blur();events.linghuTown.input();});
   ready();
+  sdk.onShow?.(option=>events.linghuTown.invite(option?.query?.room));
 };

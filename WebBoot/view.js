@@ -5,7 +5,7 @@ const commands={8:'place_bubble',16:'kick_bubble',32:'push_box',64:'use_needle',
 const ink='#38250d', cream='#fff8d8', W=1920,H=1080;
 
 // WebGL and native mini games share one scene layout, HUD, input model and battle snapshot renderer.
-export function view({manifest, c, ctx, art, playSound, network, cityGate, events, navigator, local, openFull, mini}) {
+export function view({manifest, c, ctx, art, playSound, network, cityGate, events, navigator, local, openFull, mini, storage, share, inviteCode}) {
   const {layout:L, heroes, cities, cityBase} = manifest;
   let page='boot', hero=0, skin=0, muted=false, clear=false, dialogState=null, selected='main',
     city='main', message='', frame=null, user='local_player', pending=0, online=false, focus=-1,
@@ -31,9 +31,10 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   }
   function status(s) { message=s;draw(); }
   const net=network(status,(s,me)=>{if(online){busy=false;message='';user=me;update(s);}});
-  function close() { dialogState=null;focus=-1;draw(); }
-  function dialog(heading,subtitle,body,action,label,cancel=close,back='返回大厅') {
-    dialogState={heading,subtitle,body,action,label,cancel,back}; focus=-1;draw();
+  function close() { codeInput=null;dialogState=null;focus=-1;draw(); }
+  function dialog(heading,subtitle,body,action,label,cancel=close,back='返回大厅',dismiss=cancel) {
+    codeInput=null;
+    dialogState={heading,subtitle,body,action,label,cancel,back,dismiss}; focus=-1;draw();
   }
   const gate=cityGate(cities,art,dialog,close,cityBase);
   function modal() {
@@ -47,34 +48,206 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     text(labels[hero],rect('captionText'),30);
     const [x,y,w]=rect('bodyText');
     d.body.split('\n').forEach((line,i)=>text(line,[x,y+i*54,w,50],29,ink,true));
+    if(codeInput!==null) {
+      for(let i=0;i<10;i++) {
+        const n=String((i+1)%10);
+        button('btn_cancel',[x+(i%5)*134,y+40+Math.floor(i/5)*123,130,110],n,()=>digit(n),ink,42);
+      }
+    }
     button('btn_cancel',rect('btnCancel'),d.back,d.cancel);
     button('btn_confirm',rect('btnConfirm'),d.label,d.action,cream);
-    button('btn_close_x',rect('btnCloseX'),'',d.cancel);
+    button('btn_close_x',rect('btnCloseX'),'',d.dismiss);
+  }
+  let party=null, codeInput=null, pollTimer, notice='';
+  const codeOK=code=>typeof code==='string' && /^[1-9][0-9]{5}$/.test(code);
+  const mapId=id=>id==='main'?'spring_town_01':id;
+  function partyMenu() {
+    if(busy) return;
+    dialog('好友开黑','2 至 4 人  ·  六位房间码','建房后邀请好友，全员准备后开战。\n有房间码？选择下方「输入房间码」。',
+      ()=>pickMap(selected),'创建房间',()=>entry(''),'输入房间码',close);
+  }
+  function pickMap(id) {
+    const ids=['main','desert','pig','exploration'],coop=id==='exploration';
+    dialog('创建房间',title(id)+'  ·  '+(coop?'合作探险':'经典竞技'),
+      '房间码有效期 15 分钟。\n只加载所选地图，好友确认后加入。\n切换地图可选择合作探险。',
+      ()=>gate.travel(id,()=>enterParty(id)), '确认建房',
+      ()=>pickMap(ids[(ids.indexOf(id)+1)%ids.length]),'切换地图',partyMenu);
+  }
+  function entry(code) {
+    dialog('加入房间',code.padEnd(6,'_').split('').join('   '),'',
+      codeOK(code)?()=>lookup(code):null,'加入房间',()=>entry(code.slice(0,-1)),'删除一位',close);
+    codeInput=code;
+    draw();
+  }
+  function digit(n) {
+    if(codeInput.length<6 && (codeInput||n!=='0')) entry(codeInput+n);
+  }
+  function invite(code) {
+    if(page!=='home'||dialogState||busy||!codeOK(code)) return;
+    dialog('好友邀请','房间码  '+code,'确认后检查房间和地图。\n加入后点「准备」，等待房主开战。',
+      ()=>lookup(code),'加入房间',close,'暂不加入');
+  }
+  function connecting() {
+    dialog('好友开黑','正在检查房间','请稍候…',null,'连接中',lobby,'取消');
+    return ++generation;
+  }
+  function partyError() {
+    lobby();status('房间已满、已关闭或连接失败，请检查房间码');
+  }
+  async function lookup(code) {
+    const g=connecting();
+    try {
+      await net.login();
+      if(g!==generation) return;
+      const {room:r}=await net.api('rooms/lookup',{room_code:code});
+      if(g!==generation) return;
+      const id=r.map_id==='spring_town_01'?'main':r.map_id;
+      if(!['main','desert','pig','exploration'].includes(id)) throw Error();
+      gate.travel(id,()=>enterParty(id,r));
+    } catch {if(g===generation) partyError();}
+  }
+  async function enterParty(id,invite) {
+    const g=connecting();
+    try {
+      await net.login();
+      if(g!==generation) return;
+      syncGuide();
+      const coop=id==='exploration';
+      const {room:r}=invite?await net.api('rooms/join',{room_code:invite.room_code,room_id:invite.room_id}):
+        await net.api('rooms/create',{friend_room:true,map_id:mapId(id),mode:coop?'coop_expedition':'classic_pvp',
+          affix:coop?'treasure_drop':'chain_fire'});
+      if(g!==generation) {net.api('rooms/leave',{room_id:r.room_id}).catch(()=>{});return;}
+      city=id;party=r;notice='';
+      waitRoom();watch();
+    } catch {if(g===generation) partyError();}
+  }
+  function leaveRoom() {
+    if(!party) return;
+    clearTimeout(pollTimer);
+    const id=party.room_id;
+    party=null;
+    net.api('rooms/leave',{room_id:id}).catch(()=>{});
+  }
+  function waitRoom() {
+    const r=party,host=net.user===r.host_user_id, ready=r.members.find(m=>m.user_id===net.user)?.ready;
+    const canStart=r.members.length>1&&r.members.every(m=>m.ready);
+    const list=r.members.map(m=>(m.user_id===r.host_user_id?'房主':m.ready?'已准备':'待准备')+'   '+
+      (m.user_id===net.user?'我':m.nickname.replace(/[\r\n]/g,' ').slice(0,12))).join('\n');
+    const locked=busy||r.status!=='waiting';
+    const label=locked?'连接中':host?(canStart?'开战':'等好友准备'):ready?'取消准备':'准备';
+    dialog('房间码  '+r.room_code,title(city)+'   ·   '+r.members.length+'/4   ·   关闭即退出',
+      list+'\n'+notice, locked||(host&&!canStart)?null:()=>roomAction(host?'start':'ready',!ready), label,
+      async()=>{
+        try {await share(r.room_code);notice=mini?'房间码 '+r.room_code:'已复制邀请链接';}
+        catch {notice='请分享上方六位码';}
+        if(party) waitRoom();
+      },mini?'邀请好友':'复制邀请',busy?()=>{}:lobby);
+  }
+  function watch(failures=0) {
+    clearTimeout(pollTimer);
+    const g=generation;
+    pollTimer=setTimeout(async()=>{
+      if(!party||g!==generation||busy) return;
+      try {
+        const {room:r}=await net.api('rooms/status',{room_id:party.room_id});
+        if(g!==generation) return;
+        party=r;
+        if(r.status==='in_battle') return roomAction('reconnect');
+        if(r.status==='finished') return partyError();
+        const old=focus;
+        waitRoom();focus=old;draw();watch();
+      } catch {
+        if(g===generation) {if(failures<2) watch(failures+1);else partyError();}
+      }
+    },800);
+  }
+  async function roomAction(route,ready) {
+    if(busy||!party) return;
+    const g=++generation,id=party.room_id;
+    busy=true;waitRoom();
+    try {
+      const result=await net.api('rooms/'+route,{room_id:id,ready});
+      if(g!==generation) return;
+      if(route==='ready') party=result.room;
+      else {
+        if(result.room_id!==id) throw Error();
+        net.connect(id,result);
+        party=null;partyMatch=true;online=true;user=net.user;page='battle';frame=null;guide=null;
+        message='正在连接灵葫堂…';keyMove=padMove=0;pointer=null;close();return;
+      }
+    } catch {
+      if(g!==generation) return;
+      if(route==='reconnect') return partyError();
+      notice='操作未确认，正在检查房间';
+    }
+    busy=false;waitRoom();watch();
+  }
+  let guide=null, replay=false, partyMatch=false;
+  const guideKey=()=> 'lh-guide-v1-'+(net.user||'offline');
+  function saved(k=guideKey()) {try{return storage?.getItem(k)==='1';}catch{return false;}}
+  function saveGuide() {try{storage?.setItem(guideKey(),'1');}catch{}}
+  function syncGuide() {
+    if(net.tutorialDone) saveGuide();
+    else if(saved()||saved('lh-guide-v1-offline')) completeGuide();
+  }
+  function completeGuide() {
+    guide=false;saveGuide();
+    if(net.loggedIn && !net.tutorialDone) net.api('tutorial/complete',{}).catch(()=>{});
+  }
+  function guideStep(s) {
+    const me=s.players.find(p=>p.user_id===user);
+    if(!me||guide===false) return;
+    if(!guide) {
+      if(!replay&&(saved()||net.tutorialDone)) {guide=false;return;}
+      guide={start:Date.now(),x:me.x,y:me.y};
+      replay=false;
+    }
+    const sec=(Date.now()-guide.start)/1000;
+    if(sec>=45) {completeGuide();return;}
+    guide.moved=guide.moved||Math.hypot(me.x-guide.x,me.y-guide.y)>.45;
+    guide.placed=guide.placed||s.bubbles?.some(b=>b.owner_id===user);
+    let hint,target;
+    if(me.state==='trapped') {
+      hint=me.needles?'被困了！点金针自救':'等待队友靠近救援';target='UseNeedle';
+    } else if(sec<9&&!guide.moved&&!guide.placed) {
+      hint='1/4  方向键移动，走出起点';target='move';
+    } else if(sec<21) {
+      hint=guide.placed?'2/4  放泡成功！绕到墙角，避开十字爆炸':'2/4  靠近木箱放泡，马上拐弯躲开';
+      target=guide.placed?'move':'PlaceBubble';
+    } else if(sec<33) {
+      hint='3/4  面朝糖泡踢开它，被困时点金针自救';target='KickBubble';
+    } else {
+      hint=s.mode==='coop_expedition'?'4/4  靠近被困队友救援，一起围攻首领':'4/4  沿直线接上第二颗泡，触发连锁';
+      target='PlaceBubble';
+    }
+    guide.hint=hint;guide.target=target;
   }
   function full() {
     dialog('完整大厅','独立大厅 · 对战资源按需加载','完整大厅提供装扮、手记、赛季与残局工坊。\n初次加载大厅后，对战等内容单独下载。\n可留在主城直接演武。',
       openFull,'进入完整大厅');
   }
   function help() {
-    if(mini) return dialog('对战指南','随时返回 · 无体力限制','左侧方向键移动，右侧点击放泡。\n绕到石墙后，避开十字爆炸。\n可踢泡、推箱，被困时点金针自救。',close,'开始准备');
+    const practice=()=>fight('main','classic_pvp',false,true);
+    if(mini) return dialog('对战指南','随时返回 · 无体力限制','左侧方向键移动，右侧点击放泡。\n绕到石墙后，避开十字爆炸。\n可踢泡、推箱，被困时点金针自救。',practice,'重温引导');
     dialog('演武指南','随时返回 · 无体力限制',
-      '方向键或摇杆移动，空格放泡。\n放泡后绕到石墙后，避开十字爆炸。\nJ 踢泡，K 推箱，L 金针自救，E 触发机关。\n选下方城镇可立即演武，登录后可联机。',close,'开始准备');
+      '方向键或摇杆移动，空格放泡。\n放泡后绕到石墙后，避开十字爆炸。\nJ 踢泡，K 推箱，L 金针自救，E 触发机关。\n选下方城镇可立即演武，登录后可联机。',practice,'重温引导');
   }
   function lobby() {
+    leaveRoom();guide=null;replay=false;partyMatch=false;
     generation++;net.stop();page='home';online=false;busy=false;frame=null;message='';user='local_player';
     pending=256;keyMove=padMove=0;pointer=null;focus=-1;gate.cancel();
   }
-  function fight(id,mode='classic_pvp',remote=false) {
+  function fight(id,mode='classic_pvp',remote=false,practice=false) {
     if(busy) return;
     if(mini) remote=true;
     if(remote && !local && !mini) {full();return;}
     gate.travel(id,async()=>{
-      const token=++generation; city=id;
+      const token=++generation; city=id;guide=null;replay=practice;partyMatch=false;
       if(mode==='classic_pvp') selected=id;
       online=remote;frame=null;message='';focus=-1;page='battle';keyMove=padMove=0;pointer=null;
       if(remote) {
         busy=true;status('正在连接灵葫堂…');
-        try {await net.play(mode,id,heroes[hero].replace(/-/g,'_'));}
+        try {await net.play(mode,id,heroes[hero].replace(/-/g,'_'));if(generation===token) syncGuide();}
         catch(e) { if(token===generation) {lobby();status(mini?'连接失败，请重试登录或检查服务':'建房失败，请检查登录和服务连接');} }
       } else {
         pending=512 | (id==='desert'?65536:id==='pig'?131072:0) | (hero<<11) | (skin<<13) | (mode==='coop_expedition'?1024:mode==='box_push'?32768:0);
@@ -84,7 +257,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   }
   async function signIn() {
     if(busy) return;busy=true;status('正在登录…');
-    try { await net.login();status('已登录灵葫堂 · 选择竞技或合作探险'); }
+    try { await net.login();syncGuide();status('已登录灵葫堂 · 选择竞技或合作探险'); }
     catch(e) { status(mini?'登录未完成，请检查渠道配置或重试':'登录失败，请检查服务或进入完整大厅'); }
     finally {busy=false;}
   }
@@ -111,9 +284,9 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     btn('switch_hero','切换主角',()=>{hero=(hero+1)%4;message='';draw();});
     btn('switch_skin',skin?(mini?'糖泡 · 预览':'糖泡 · 试用'):'切换糖泡',()=>{skin=(skin+1)%3;message='';draw();},ink,26);
     btn('offline',mini?'快速开局':'离线演武',()=>fight(selected),cream,34);
-    btn('quick','1–4 人竞技',()=>fight(selected,'classic_pvp',true),cream,32);
+    btn('quick','好友开黑',partyMenu,cream,34);
     btn('coop','合作探险',()=>fight('exploration','coop_expedition',net.loggedIn),cream,34);
-    btn('login',net.loggedIn?'已登录':'登录灵葫堂',signIn,ink,31);
+    btn('login',net.loggedIn?'快速竞技':'登录灵葫堂',net.loggedIn?()=>fight(selected,'classic_pvp',true):signIn,ink,31);
     ['main','desert','pig'].forEach((id,i)=>btn(['shop','ad','pass'][i],title(id),()=>fight(id),
       selected===id?'#9e3218':ink,34));
     btn('season',mini?'推箱对战':'推箱演武',()=>fight(selected,'box_push'));
@@ -190,7 +363,14 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     for(const [name,key,label,bit] of [['PlaceBubble','place_bubble','放泡',8],['KickBubble','kick_bubble','踢泡',16],
       ['PushBox','push_box','推箱',32],['UseNeedle','use_needle','金针自救',64]])
       button('btn_'+key,child(buttons,'btn'+name+'InActions'),label,()=>act(bit),bit===32?ink:cream,bit===8?42:30);
-    const hint=message || (me?.state==='trapped'?(mini?'被困！点金针自救':'被困！按 L 或点金针自救'):(snap?.remaining_sec>175 && snap?.tick<105?(mini?'方向键移动 · 点按放泡 · 躲开十字爆炸':'方向键移动 · 空格放泡 · 躲开十字爆炸'):''));
+    const hint=message || guide?.hint || (me?.state==='trapped'?(mini?'被困！点金针自救':'被困！按 L 或点金针自救'):'');
+    if(guide) {
+      button('btn_back',[1500,124,238,82],'跳过引导',()=>{completeGuide();draw();},cream);
+      const [x,y,w]=guide.target==='move'?child(dpad,'dpadUpInDpad'):child(buttons,'btn'+guide.target+'InActions');
+      const cx=x+w/2,cy=y-(clear?10:14+6*Math.sin(snap.tick*.25));
+      ctx.fillStyle='#ffdd56';ctx.strokeStyle='#6c430d';ctx.lineWidth=3;
+      ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx-19,cy-24);ctx.lineTo(cx+19,cy-24);ctx.closePath();ctx.fill();ctx.stroke();
+    }
     if(hint) {
       const banner=group('calloutBanner');
       pic('callout_banner',banner);text(hint,child(banner,'calloutTextInBanner'),26);
@@ -198,12 +378,12 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   }
   function update(s) {
     if(page!=='battle' || dialogState) return;
-    frame=s;draw();
+    frame=s;guideStep(s);draw();
     if(s.phase==='finished'||s.type==='match_over') {
       const won=s.players.find(p=>p.user_id===user)?.team_id===s.winner_team;
       dialog(!s.winner_team?'平局':won?'胜利':'再接再厉',title(city)+' · 本局结束',
-        '对局已结束。\n可以原地再来一局，或返回大厅切换城镇。',
-        ()=>fight(city,s.mode,online),'再来一局',lobby);
+        partyMatch?'对局已结束。\n可重新建房，邀请好友再战。':'对局已结束。\n可以原地再来一局，或返回大厅切换城镇。',
+        partyMatch?()=>{lobby();partyMenu();}:()=>fight(city,s.mode,online),partyMatch?'好友开黑':'再来一局',lobby);
     }
   }
   function draw() {
@@ -236,10 +416,15 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     if(!targets.length) return;
     focus=(focus<0?0:(focus+delta+targets.length)%targets.length);draw();
   }
-  function back(){ if(dialogState) dialogState.cancel();else if(page==='battle') lobby(); }
+  function back(){ if(dialogState) dialogState.dismiss();else if(page==='battle') lobby(); }
   events.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey) return;
     const k=e.code;
+    if(codeInput!==null) {
+      if(/^(Digit|Numpad)[0-9]$/.test(k)) {e.preventDefault();if(!e.repeat) digit(k.slice(-1));return;}
+      if(k==='Backspace') {e.preventDefault();entry(codeInput.slice(0,-1));return;}
+      if(k==='Enter'&&focus<0) {e.preventDefault();if(codeOK(codeInput)) lookup(codeInput);return;}
+    }
     if(!(moves[k]||actions[k]||['Enter','Tab','Escape'].includes(k))) return;
     e.preventDefault();if(e.repeat) return;
     if(k==='Escape') back();
@@ -265,7 +450,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       if(down&1) press(targets[focus<0?0:focus]);if(down&2) back();
     }
   }
-  events.linghuTown={
+  events.linghuTown={invite,
     input() {
       pad();
       const bits=pending;pending=0;
@@ -275,5 +460,5 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     },
     render(s,sound) { if(!online && page==='battle') {play(sound);update(s);} }
   };
-  return ()=>{lobby();c.focus();};
+  return ()=>{lobby();c.focus();invite(inviteCode);};
 }

@@ -18,5 +18,7 @@ export async function start() {
     const clip=audio[key];clip.currentTime=0;clip.volume=0.36;clip.play().catch(()=>{});
   }
   return view({manifest,c,ctx,art,playSound,network,cityGate,events:window,navigator,
+    storage:localStorage,inviteCode:new URLSearchParams(location.search).get('room'),
+    share:code=>navigator.clipboard.writeText(location.origin+location.pathname+'?room='+code),
     local:['localhost','127.0.0.1','[::1]'].includes(location.hostname),openFull:()=>location.assign('/full/')});
 }
