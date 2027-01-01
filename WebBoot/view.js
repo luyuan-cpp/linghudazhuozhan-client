@@ -323,7 +323,10 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       if(me.needles) state.cmd='rescue';
       state.label=(me.needles?'飞针救援'+key('R'):'靠近救援')+' '+mate.trapped_sec.toFixed(1)+'s';
       state.hint=me.needles?'用一根金针救队友，或靠近免费救援':'走到队友身边即可救援';
-    } else if(me.combo_used) state.label=me.shield_ticks?'合体护盾 '+seconds(me.shield_ticks):'已合体';
+    } else if(me.combo_used) {
+      state.label=me.shield_ticks?'合体护盾 '+seconds(me.shield_ticks):'已合体';
+      if(me.shield_ticks && mate.shield_ticks) state.hint='双葫开阵！双人破箱，护盾抵御水波';
+    }
     else if(me.combo_ticks) {state.label='等待接招 '+seconds(me.combo_ticks);state.hint='队友在三秒内接招即可开阵';}
     else if(me.combo_ready) {
       state.cmd='combo';
@@ -368,6 +371,22 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
         if(b.telegraph_sec>0) unit('burst',b.skill_target_x+.5,b.skill_target_y+.5,1.3,false);
         unit('boss',b.x,b.y,2.2);
       }
+      if(duo && !clear) {
+        for(const ev of snap.events||[]) {
+          const age=snap.tick-ev.tick;
+          if(age<0 || age>=12 || (ev.kind!=='combo_cast' && ev.kind!=='rescued')) continue;
+          const a=snap.players.find(p=>p.user_id===ev.actor_id),b=snap.players.find(p=>p.user_id===ev.detail);
+          if(!a||!b) continue;
+          const t=age/12, gold=ev.kind==='combo_cast';
+          ctx.strokeStyle=gold?'#ffd355':'#87ffed';ctx.globalAlpha=1-t;ctx.lineWidth=gold?7:3;
+          ctx.beginPath();ctx.moveTo(left+a.x*tile,top+a.y*tile);
+          ctx.lineTo(left+b.x*tile,top+b.y*tile);ctx.stroke();ctx.globalAlpha=1;
+          if(gold) {
+            unit('burst',a.x,a.y,1.2+t,false);
+            unit('burst',b.x,b.y,1.2+t,false);
+          } else unit('needle',a.x+(b.x-a.x)*t,a.y+(b.y-a.y)*t,.7,false);
+        }
+      }
       for(const p of [...snap.players].sort((a,b)=>a.y-b.y)) {
         if(p.state==='dead' || p.state==='eliminated') continue;
         const slug=p.hero_id.replace(/_/g,'-'), name=slug+(p.facing||'s').toLowerCase();
@@ -376,12 +395,12 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
           const cx=left+p.x*tile,cy=top+p.y*tile;
           const color=p.team_id===1?'#70ffdf':'#ff937b';
           ctx.lineWidth=5;ctx.strokeStyle=color;
-          ctx.beginPath();ctx.ellipse(cx,cy+23,31,11,0,0,Math.PI*2);ctx.stroke();
+          if(ctx.ellipse) {ctx.beginPath();ctx.ellipse(cx,cy+23,31,11,0,0,Math.PI*2);ctx.stroke();}
           ctx.fillStyle='#30241f';ctx.fillRect(cx-25,cy+30,50,26);
           text(teamName(p),[cx-25,cy+30,50,26],20,color);
           if(p.shield_ticks>0) {
             const r=42+(clear?0:3*Math.sin(snap.tick*.53));
-            ctx.beginPath();ctx.ellipse(cx,cy,r,r,0,0,Math.PI*2);
+            ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);
             ctx.fillStyle='rgba(255,235,130,.3)';ctx.fill();ctx.strokeStyle='#ffed89';ctx.stroke();
           }
         }
@@ -418,7 +437,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     const hint=message || duo?.hint || guide?.hint || (me?.state==='trapped'?(mini?'被困！点金针自救':'被困！按 L 或点金针自救'):'');
     if(guide) {
       button('btn_back',[1500,124,238,82],'跳过引导',()=>{completeGuide();draw();},cream);
-      const [x,y,w]=duo?.hint&&duo.cmd?squadRect:guide.target==='move'?child(dpad,'dpadUpInDpad'):child(buttons,'btn'+guide.target+'InActions');
+      const [x,y,w]=duo?.hint?squadRect:guide.target==='move'?child(dpad,'dpadUpInDpad'):child(buttons,'btn'+guide.target+'InActions');
       const cx=x+w/2,cy=y-(clear?10:14+6*Math.sin(snap.tick*.25));
       ctx.fillStyle='#ffdd56';ctx.strokeStyle='#6c430d';ctx.lineWidth=3;
       ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx-19,cy-24);ctx.lineTo(cx+19,cy-24);ctx.closePath();ctx.fill();ctx.stroke();
@@ -430,7 +449,11 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   }
   function update(s) {
     if(page!=='battle' || dialogState) return;
-    if(online && s.events?.some(ev=>ev.tick>(frame?.tick??-1)&&ev.kind==='combo_cast')) play('bubble-burst');
+    if(online) for(const ev of s.events||[]) {
+      if(s.tick-ev.tick>4 || (ev.kind!=='combo_cast' && ev.kind!=='rescued')) continue;
+      if(!frame?.events?.some(prev=>prev.tick===ev.tick&&prev.kind===ev.kind&&prev.actor_id===ev.actor_id))
+        play(ev.kind==='combo_cast'?'bubble-burst':'bubble-place');
+    }
     frame=s;guideStep(s);draw();
     if(s.phase==='finished'||s.type==='match_over') {
       const duo=squad(s);
