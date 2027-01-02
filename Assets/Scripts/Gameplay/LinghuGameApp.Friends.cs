@@ -5,6 +5,7 @@ using Linghu.Art;
 using Linghu.Network;
 using TMPro;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace Linghu.Gameplay
 {
@@ -13,7 +14,7 @@ namespace Linghu.Gameplay
         private const string PartyIcon = "ui/spring-mode-badges-v1/classic.png";
         [Serializable] private struct PartyRequest
         {
-            public bool friend_room, ready, two_vs_two;
+            public bool friend_room, ready, two_vs_two, decline;
             public string partner_id;
             public int team_revision;
             public string room_code, room_id, mode, map_id, affix;
@@ -25,12 +26,66 @@ namespace Linghu.Gameplay
             public string room_code, room_id, host_user_id, mode, map_id, status, affix;
             public RoomMemberDto[] members;
             public bool two_vs_two;
-            public int team_revision;
+            public int team_revision, round, jade_wins, red_wins, draws;
         }
-        [Serializable] private struct PartyResponse { public bool ok; public PartyRoom room; }
+        [Serializable] private struct PartyResponse { public bool ok, pending; public PartyRoom room; }
 #pragma warning restore 0649
 
-        private PartyRoom _party;
+        private PartyRoom _party, _series;
+        private Button _rematchButton;
+        private Vector2 _originalClose;
+
+        private void ConfigureRematch(BattleSnapshotDto snap)
+        {
+            if (string.IsNullOrEmpty(_series.room_id) || snap.room_id != _series.room_id) return;
+            if (_rematchButton == null)
+            {
+                var rect = (RectTransform)btnSettlementClose.transform;
+                _originalClose = rect.anchoredPosition;
+                _rematchButton = Instantiate(btnSettlementClose, rect.parent);
+                _rematchButton.name = "PartyRematch";
+                _rematchButton.GetComponentInChildren<TMP_Text>(true).text = "原班再战";
+                _rematchButton.onClick = new Button.ButtonClickedEvent();
+                _rematchButton.onClick.AddListener(() =>
+                {
+                    if (!_matchFinished || string.IsNullOrEmpty(_series.room_id)) return;
+                    string id = _series.room_id;
+                    _series = default;
+                    ReturnToLobby();
+                    BeginRematch(id);
+                });
+            }
+            var close = (RectTransform)btnSettlementClose.transform;
+            var gap = Vector2.right * (close.rect.width * .54f);
+            close.anchoredPosition = _originalClose - gap;
+            ((RectTransform)_rematchButton.transform).anchoredPosition = _originalClose + gap;
+            _rematchButton.gameObject.SetActive(true);
+            if (settlementText != null)
+            {
+                int jade = _series.jade_wins + (snap.winner_team == 1 ? 1 : 0);
+                int red = _series.red_wins + (snap.winner_team == 2 ? 1 : 0);
+                settlementText.text += $"   第 {_series.round} 局   青 {jade} 比 {red} 朱";
+            }
+        }
+
+        private void BeginRematch(string id)
+        {
+            if (!AwaitCity("classic_pvp", () => BeginRematch(id)))
+                RequestParty("rematch", new PartyRequest { room_id = id });
+        }
+
+        private void ResetSeries()
+        {
+            if (_rematchButton != null)
+            {
+                _rematchButton.gameObject.SetActive(false);
+                ((RectTransform)btnSettlementClose.transform).anchoredPosition = _originalClose;
+            }
+            if (_matchFinished && !string.IsNullOrEmpty(_series.room_id))
+                StartCoroutine(networkClient.PostJson<PartyRequest, PartyResponse>("/api/v1/rooms/rematch",
+                    new PartyRequest { room_id = _series.room_id, decline = true }, null));
+            _series = default;
+        }
         private int _partyGeneration, _inviteMap;
         private bool _partyBusy;
         private string _codeInput;
@@ -136,17 +191,30 @@ namespace Linghu.Gameplay
             if (generation != _partyGeneration) yield break;
             if (string.IsNullOrEmpty(networkClient.AuthToken)) { CloseFeatureModal(); yield break; }
             PartyResponse response = default;
-            yield return networkClient.PostJson<PartyRequest, PartyResponse>("/api/v1/rooms/" + route, request,
-                (ok, data, _) => { if (ok) response = data; });
+            for (int attempt = 0; attempt < 8; attempt++)
+            {
+                response = default;
+                yield return networkClient.PostJson<PartyRequest, PartyResponse>("/api/v1/rooms/" + route, request,
+                    (ok, data, _) => { if (ok) response = data; });
+                if (route != "rematch" || !response.pending || generation != _partyGeneration) break;
+                yield return new WaitForSecondsRealtime(0.4f);
+                if (generation != _partyGeneration) yield break;
+            }
             if (generation != _partyGeneration)
             {
-                if (response.ok && route != "lookup") LeaveParty(response.room.room_id);
+                if (response.ok && !response.pending && route != "lookup") LeaveParty(response.room.room_id);
                 yield break;
             }
             CloseFeatureModal();
-            if (!response.ok)
+            if (!response.ok || response.pending)
             {
-                SetStatus("房间已满、房间码无效或连接失败，请重试");
+                if (route == "rematch")
+                {
+                    OpenFeatureModal("原班再战", "再战未确认", "好友房", "请等待上局结算后重试。\n若有人离开或已超过三分钟，请重新建房。", PartyIcon,
+                        "重试", () => BeginRematch(request.room_id));
+                    Alternate("重新建房", () => { CloseFeatureModal(); PartyMenu(); });
+                }
+                else SetStatus("房间已满、房间码无效或连接失败，请重试");
                 yield break;
             }
             if (route == "lookup")
@@ -170,16 +238,25 @@ namespace Linghu.Gameplay
 
         private void RefreshParty()
         {
-            featureModalSubtitleText.text = $"房间码  {_party.room_code}    ·    {_party.members.Length}/4    ·    关闭即退出";
+            bool again = _party.round > 1;
+            int ready = Array.FindAll(_party.members, m => m.ready).Length;
+            featureModalSubtitleText.text = again
+                ? $"第 {_party.round} 局   ·   青 {_party.jade_wins} 比 {_party.red_wins} 朱   ·   平 {_party.draws}   ·   已确认 {ready}/{_party.members.Length}"
+                : $"房间码  {_party.room_code}    ·    {_party.members.Length}/4    ·    关闭即退出";
             bool full = _party.two_vs_two && _party.members.Length == 4;
             featureModalCaptionText.text = _party.two_vs_two ? (full ? "2v2 · 换队需重新准备" : "2v2 · 等待满员")
                 : PartyHost ? "我是房主" : "等待房主开战";
-            if (full && PartyHost) Alternate("换搭档", NextPartner);
+            if (again)
+            {
+                featureModalCaptionText.text = "原班再战 · 离开即解散";
+                Alternate("退出再战", () => { if (!_partyBusy) CloseFeatureModal(); });
+            }
+            else if (full && PartyHost) Alternate("换搭档", NextPartner);
             else Alternate("复制邀请", ShareParty);
             featureModalBodyText.richText = false;
             featureModalBodyText.text = string.Join("\n", Array.ConvertAll(_party.members, m =>
                 (_party.two_vs_two ? (m.team_id == 1 ? "青 " : "朱 ") : "") +
-                (m.user_id == _party.host_user_id ? "房主 " : m.ready ? "已准备 " : "未准备 ") +
+                (m.user_id == _party.host_user_id ? (m.ready ? "房主 " : "等房主 ") : m.ready ? "已准备 " : "未准备 ") +
                 (m.user_id == _profile.user_id ? "我" : m.nickname)));
             btnFeatureModalConfirm.GetComponentInChildren<TMP_Text>(true).text = PartyHost ? "开战" : MyReady ? "取消准备" : "准备";
             btnFeatureModalConfirm.interactable = !_partyBusy && _party.status == "waiting" && (!_party.two_vs_two || full) && (!PartyHost || CanStartParty);
@@ -225,7 +302,7 @@ namespace Linghu.Gameplay
                 if (!response.ok || response.room.status == "finished")
                 {
                     CloseFeatureModal();
-                    SetStatus("房间已关闭或连接中断");
+                    SetStatus("房间已关闭、有人退出再战或连接中断");
                     yield break;
                 }
                 failures = 0;
@@ -259,6 +336,7 @@ namespace Linghu.Gameplay
                 {
                     _activeRoomId = id;
                     _selectedAffix = _party.affix;
+                    _series = _party.mode == "classic_pvp" && _party.round > 0 ? _party : default;
                     _party = default;
                     CloseFeatureModal();
                     EnterBattleUi();

@@ -311,6 +311,7 @@ namespace Linghu.Gameplay
         {
             HideGuide();
             HideSquad();
+            ResetSeries();
             ResetCityRequest();
             arenaView?.BindCity(null, null);
             StopAutoReconnect();
@@ -965,6 +966,7 @@ namespace Linghu.Gameplay
                 if (settlementText != null)
                 {
                     settlementText.text = won ? "大获全胜！" : (lost ? "再接再厉！" : "势均力敌！");
+                    ConfigureRematch(snap);
                     settlementText.text += _squadResult;
                     if (!_sandbox.IsActive && _profile.single_match_trial_item == TrialBubble)
                     {
