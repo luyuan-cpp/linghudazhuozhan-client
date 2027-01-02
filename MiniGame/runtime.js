@@ -85,8 +85,8 @@ exports.start = async function start(sdk, config, manifest) {
   const ready=view({manifest,art,c,ctx,events,navigator:{},mini:true,
     storage:{getItem:k=>sdk.getStorageSync(k),setItem:(k,v)=>sdk.setStorageSync(k,v)},
     inviteCode:sdk.getLaunchOptionsSync?.()?.query?.room,
-    share:code=>{
-      if(sdk.shareAppMessage) return sdk.shareAppMessage({title:'灵葫大作战 · 房间码 '+code,query:'room='+code});
+    share:(code,challenge=false)=>{
+      if(sdk.shareAppMessage) return sdk.shareAppMessage({title:'灵葫大作战 · '+(challenge?'挑战码 ':'房间码 ')+code,query:'room='+code});
       return new Promise((success,fail)=>sdk.setClipboardData({data:code,success,fail}));
     },
     playSound:key=>{const a=audio[key];if(a){a.stop();a.play();}},

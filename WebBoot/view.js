@@ -32,9 +32,9 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   function status(s) { message=s;draw(); }
   const net=network(status,(s,me)=>{if(online){busy=false;message='';user=me;update(s);}});
   function close() { codeInput=null;dialogState=null;focus=-1;draw(); }
-  function dialog(heading,subtitle,body,action,label,cancel=close,back='返回大厅',dismiss=cancel,extra=null) {
+  function dialog(heading,subtitle,body,action,label,cancel=close,back='返回大厅',dismiss=cancel,extra=null,options=null) {
     codeInput=null;
-    dialogState={heading,subtitle,body,action,label,cancel,back,dismiss,extra}; focus=-1;draw();
+    dialogState={heading,subtitle,body,action,label,cancel,back,dismiss,extra,options}; focus=-1;draw();
   }
   const gate=cityGate(cities,art,dialog,close,cityBase);
   function modal() {
@@ -48,6 +48,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     if(d.extra) button('btn_cancel',rect('captionText'),d.extra.label,d.extra.run);
     else text(labels[hero],rect('captionText'),30);
     const [x,y,w]=rect('bodyText');
+    d.options?.forEach((o,i)=>button('btn_cancel',[x+50,y+80*i,w-100,76],o.label,o.run));
     d.body.split('\n').forEach((line,i)=>text(line,[x,y+i*54,w,50],29,ink,true));
     if(codeInput!==null) {
       for(let i=0;i<10;i++) {
@@ -62,9 +63,90 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   let party=null, codeInput=null, pollTimer, notice='';
   const codeOK=code=>typeof code==='string' && /^[1-9][0-9]{5}$/.test(code);
   const mapId=id=>id==='main'?'spring_town_01':id;
+  const names=['青竹 月下 金葫 春风','奇阵 追影 破局 试剑','迂回诱敌 抢中压制 开箱发育','常规 陪练 宗师',
+    '60秒 90秒 120秒','火力加一 标准 全员加速 双针开局','本地战术 免费军师','开 关'].map(s=>s.split(' '));
+  const personas=['trickster','rusher','farmer'],levels=['normal','casual','master'],rules=['chain_fire','standard','speed_festival','treasure_drop'];
+  const fields=['阵名上','阵名下','对手','难度','时长','规则','军师','彩蛋'];
+  let challenge=null;
+  function workshop() {
+    dialog('战术工坊','灵葫镇  ·  六位挑战码  ·  不计收益',
+      '自定对手和规则，独自试招或双人迎战。\n也能选限泡残局，分享给好友同图破阵。\n收到挑战码？在「好友开黑」里输入即可。',
+      ()=>catalog('menu'),'模板与残局',()=>edit(Array(8).fill(0),0),'创建模板',close,
+      {label:mini?'推箱对战':'推箱演武',run:()=>fight(selected,'box_push')});
+  }
+  function edit(v,start) {
+    const label=i=>names[i][v[i]], title=label(0)+label(1);
+    const template={title,persona:personas[v[2]],difficulty:levels[v[3]],seconds:60+30*v[4],
+      affix:rules[v[5]],advisor:v[6]===1,banter:v[7]===0};
+    dialog('创建模板',title+'  ·  '+(start?'2 / 2':'1 / 2')+'  ·  点击各项切换','',
+      ()=>start?catalog('save',template):edit(v,4),start?'保存并取码':'下一步',
+      ()=>start?edit(v,0):workshop(),start?'上一步':'返回工坊',close,null,
+      fields.slice(start,start+4).map((f,n)=>({label:f+'     '+label(start+n)+'   ›',run:()=>{
+        const i=start+n;v[i]=(v[i]+1)%names[i].length;edit(v,start);
+      }})));
+  }
+  async function catalog(action,template,code) {
+    const g=connecting();
+    try {
+      await net.login();
+      if(g!==generation) return;
+      const r=await net.api('workshop/challenges',{action,template,code});
+      if(g!==generation) return;
+      if(r.challenge) detail(r.challenge);
+      else if(action==='remove') catalog('menu');
+      else browse(r.challenges,0);
+    } catch {if(g===generation) dialog('工坊暂不可用','每人可存 12 个模板','请检查网络或清理旧模板后再试。',workshop,'返回工坊');}
+  }
+  function describe(t) {
+    if(t.puzzle_id) return '用 '+t.bubble_limit+' 个泡泡，在 120 秒内清空所有木箱。\n在交叉点放泡，躲开十字水波。\n好友将挑战同一版残局。';
+    return [names[2][personas.indexOf(t.persona)],names[3][levels.indexOf(t.difficulty)],t.seconds+' 秒'].join('  ·  ')+
+      '\n'+names[5][rules.indexOf(t.affix)]+'  ·  彩蛋'+(t.banter?'开':'关')+'\n'+
+      (t.advisor?'免费军师开，不可用时本地接管':'本地战术，无外部军师');
+  }
+  function browse(items,i) {
+    if(!items?.length) return workshop();
+    const t=items[i];
+    dialog(t.title,(i+1)+' / '+items.length+'  ·  挑战码 '+t.code,describe(t),()=>detail(t),'选择挑战',
+      ()=>browse(items,(i+1)%items.length),'下一项',workshop,t.puzzle_id?null:{label:'删除模板',run:()=>
+        dialog('删除模板',t.title+'  ·  '+t.code,'删除后，这个挑战码将失效。',()=>catalog('remove',undefined,t.code),'确认删除',()=>browse(items,i),'取消')});
+  }
+  function detail(t,note='') {
+    const puzzle=!!t.puzzle_id;
+    dialog(t.title,'挑战码 '+t.code+'  ·  同码同图  ·  不计收益',describe(t)+'\n'+note,
+      ()=>launch(t,false),puzzle?'开始破阵':'单人挑战',puzzle?workshop:()=>launch(t,true),puzzle?'返回工坊':'邀请搭档',close,
+      {label:'分享挑战',run:async()=>{
+        const d=dialogState;
+        try {await share(t.code,true);if(d===dialogState) detail(t,mini?'挑战码 '+t.code:'已复制挑战链接');}
+        catch {if(d===dialogState) detail(t,'请分享挑战码 '+t.code);}
+      }});
+  }
+  function launch(t,duo) {
+    gate.travel('main',async()=>{
+      const g=connecting();
+      try {
+        await net.login();
+        if(g!==generation) return;
+        const challenge_code=t.code;
+        city='main';
+        let ticket;
+        if(t.puzzle_id) ticket=await net.api('workshop/play',{challenge_code});
+        else {
+          const {room:r}=await net.api('rooms/create',{challenge_code,friend_room:duo});
+          if(g!==generation) {net.api('rooms/leave',{room_id:r.room_id}).catch(()=>{});return;}
+          if(duo) {party=r;notice='';waitRoom();watch();return;}
+          ticket=await net.api('rooms/start',{room_id:r.room_id});
+          if(ticket.room_id!==r.room_id) throw Error();
+        }
+        if(g!==generation) return;
+        net.connect(ticket.room_id,ticket);
+        challenge=t;online=true;user=net.user;page='battle';frame=null;guide=null;
+        message='正在进入挑战…';keyMove=padMove=0;pointer=null;close();
+      } catch {if(g===generation) dialog('挑战未开启','请检查网络或重新选关','模板可能已删除，或残局已更新。',workshop,'返回工坊');}
+    });
+  }
   function partyMenu() {
     if(busy) return;
-    dialog('好友开黑','2 至 4 人  ·  六位房间码','建房后邀请好友，全员准备后开战。\n有房间码？选择下方「输入房间码」。',
+    dialog('好友开黑','2 至 4 人  ·  六位房间码','建房后邀请好友，全员准备后开战。\n房间码和挑战码都可以在下方输入。',
       ()=>pickMap(selected),'创建房间',()=>entry(''),'输入房间码',close,
       {label:'2v2 组队',run:()=>pickMap(selected==='exploration'?'main':selected,true)});
   }
@@ -78,7 +160,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       ()=>pickMap(ids[(ids.indexOf(id)+1)%ids.length],duo),'切换地图',partyMenu);
   }
   function entry(code) {
-    dialog('加入房间',code.padEnd(6,'_').split('').join('   '),'',
+    dialog('房间码或挑战码',code.padEnd(6,'_').split('').join('   '),'',
       codeOK(code)?()=>lookup(code):null,'加入房间',()=>entry(code.slice(0,-1)),'删除一位',close);
     codeInput=code;
     draw();
@@ -88,7 +170,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   }
   function invite(code) {
     if(page!=='home'||dialogState||busy||!codeOK(code)) return;
-    dialog('好友邀请','房间码  '+code,'确认后检查房间和地图。\n加入后点「准备」，等待房主开战。',
+    dialog('好友邀请','房间码  '+code,'确认后检查房间或挑战规则。\n加入好友房后点「准备」，等待房主开战。',
       ()=>lookup(code),'加入房间',close,'暂不加入');
   }
   function connecting() {
@@ -104,8 +186,9 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     try {
       await net.login();
       if(g!==generation) return;
-      const {room:r}=await net.api('rooms/lookup',{room_code:code});
+      const {room:r,challenge:t}=await net.api('rooms/lookup',{room_code:code});
       if(g!==generation) return;
+      if(t) return detail(t);
       const id=r.map_id==='spring_town_01'?'main':r.map_id;
       if(!['main','desert','pig','exploration'].includes(id)) throw Error();
       gate.travel(id,()=>enterParty(id,r));
@@ -168,6 +251,14 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       (m.user_id===net.user?'我':m.nickname.replace(/[\r\n]/g,' ').slice(0,12))).join('\n');
     const locked=busy||r.status!=='waiting';
     const label=locked?'连接中':duo&&!full?'等满四人':host?(canStart?'开战':'等好友准备'):ready?'取消准备':'准备';
+    if(r.practice) {
+      dialog('房间码  '+r.room_code,'两人迎战双 AI  ·  '+r.members.length+'/2  ·  挑战码 '+r.practice.code,
+        list+'\n'+(notice||r.practice.title+'\n'+describe(r.practice)),
+        locked||(host&&!canStart)?null:()=>roomAction(host?'start':'ready',!ready),label,
+        async()=>{try{await share(r.room_code);notice=mini?'房间码 '+r.room_code:'已复制邀请链接';}
+          catch{notice='请分享上方六位房间码';}if(party)waitRoom();},mini?'邀请好友':'复制邀请',busy?()=>{}:lobby);
+      return;
+    }
     if(r.round>1) {
       const count=r.members.filter(m=>m.ready).length;
       dialog('原班再战  ·  第 '+r.round+' 局',title(city)+'  ·  '+seriesScore(r)+'  ·  已确认 '+count+'/'+r.members.length,
@@ -214,7 +305,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       else {
         if(result.room_id!==id) throw Error();
         net.connect(id,result);
-        partyMatch=party;party=null;online=true;user=net.user;page='battle';frame=null;guide=null;
+        challenge=party.practice;partyMatch=party;party=null;online=true;user=net.user;page='battle';frame=null;guide=null;
         message='正在连接灵葫堂…';keyMove=padMove=0;pointer=null;close();return;
       }
     } catch {
@@ -275,7 +366,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       '方向键或摇杆移动，空格放泡。\n放泡后绕到石墙后，避开十字爆炸。\nJ 踢泡，K 推箱，L 金针自救，E 触发机关。\n选下方城镇可立即演武，登录后可联机。',practice,'重温引导');
   }
   function lobby() {
-    leaveRoom();guide=null;replay=false;partyMatch=false;
+    leaveRoom();guide=null;replay=false;partyMatch=false;challenge=null;
     generation++;net.stop();page='home';online=false;busy=false;frame=null;message='';user='local_player';
     pending=256;keyMove=padMove=0;pointer=null;focus=-1;gate.cancel();
   }
@@ -331,7 +422,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     btn('login',net.loggedIn?'快速竞技':'登录灵葫堂',net.loggedIn?()=>fight(selected,'classic_pvp',true):signIn,ink,31);
     ['main','desert','pig'].forEach((id,i)=>btn(['shop','ad','pass'][i],title(id),()=>fight(id),
       selected===id?'#9e3218':ink,34));
-    btn('season',mini?'推箱对战':'推箱演武',()=>fight(selected,'box_push'));
+    btn('season','战术工坊',workshop);
     btn('cup','操作说明',help);btn('workshop',mini?'联机说明':'完整大厅',mini?()=>dialog('联机说明','随时开局 · 零数值付费','选择城镇即可发起对战。首次游戏需登录。\n角色和糖泡可在大厅预览，联机使用账号装扮。\n网络中断会尝试重新连接。',close,'知道了'):full);
     text(message||labels[hero]+' · '+title(selected)+(mini?'  ｜  选择城镇，登录对战':'  ｜  选择城镇，直接演武'),r.statusText,27);
   }
@@ -388,7 +479,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     const snap=frame,duo=squad(snap);
     if(snap) {
       const wall=city==='desert'?'desert':'wall';
-      if(snap.walls?.length) {
+      if(snap.mode==='workshop_puzzle'||snap.walls?.length) {
         for(const {x,y} of snap.walls) if(x>0 && y>0 && x<14 && y<12) unit(wall,x+.5,y+.5);
       } else for(let y=2;y<12;y+=2) for(let x=2;x<14;x+=2) unit(wall,x+.5,y+.5);
       for(const t of snap.triggers||[]) unit(t.element_id,t.grid_x+.5,t.grid_y+.5,t.active?1.16:.95);
@@ -460,6 +551,8 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     if(duo) info+='  2v2 · '+teamName(me);
     if(snap) info+='  ｜  '+Math.ceil(snap.remaining_sec)+' 秒   泡泡 '+(me?.max_bubbles||1)+
       '   金针 '+(me?.needles||0)+(snap.boss?.active?'   首领 '+snap.boss.hp+'/'+snap.boss.max_hp:'');
+    if(challenge?.puzzle_id && snap) info='残局  ·  剩余 '+snap.bubbles_remaining+' 泡  ·  '+(snap.crates?.length||0)+' 箱  ·  '+Math.ceil(snap.remaining_sec)+' 秒';
+    else if(challenge) info=challenge.title+'  ·  '+info;
     text(info,child(bar,'hudTextInTopBar'),32,cream);
     button('btn_back',child(bar,'btnBackInTopBar'),'返回大厅',lobby,cream);
     for(const [dir,bit] of [['Up',1],['Down',2],['Left',3],['Right',4]])
@@ -468,7 +561,8 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       ['PushBox','push_box','推箱',32],['UseNeedle','use_needle','金针自救',64]])
       button('btn_'+key,child(buttons,'btn'+name+'InActions'),label,()=>act(bit),bit===32?ink:cream,bit===8?42:30);
     if(duo) button(duo.cmd?'btn_confirm':'btn_back',squadRect,duo.label,duo.cmd?()=>squadAction(duo.cmd):null,cream);
-    const hint=message || duo?.hint || guide?.hint || (me?.state==='trapped'?(mini?'被困！点金针自救':'被困！按 L 或点金针自救'):'');
+    const shout=challenge?.banter && !clear && snap?.events?.find(ev=>ev.kind==='ai_callout'&&snap.tick-ev.tick<45);
+    const hint=message || (me?.state!=='trapped'&&shout?.detail) || duo?.hint || guide?.hint || (me?.state==='trapped'?(mini?'被困！点金针自救':'被困！按 L 或点金针自救'):'');
     if(guide) {
       button('btn_back',[1500,124,238,82],'跳过引导',()=>{completeGuide();draw();},cream);
       const [x,y,w]=duo?.hint?squadRect:guide.target==='move'?child(dpad,'dpadUpInDpad'):child(buttons,'btn'+guide.target+'InActions');
@@ -499,6 +593,14 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       const stats=duo?teamName(duo.me)+' · 救援 '+(duo.me.rescues+duo.mate.rescues)+' 次'+(duo.me.combo_used?' · 双葫开阵':'')+'\n':'';
       const won=s.players.find(p=>p.user_id===user)?.team_id===s.winner_team;
       const result=!s.winner_team?'平局':won?'胜利':'再接再厉';
+      if(challenge) {
+        const t=challenge;
+        dialog(t.puzzle_id?(won?'破阵成功':'破阵未成'):result,t.title+'  ·  挑战码 '+t.code,
+          stats+(t.puzzle_id?'还剩 '+s.bubbles_remaining+' 泡，未破木箱 '+(s.crates?.length||0)+' 个。\n':'')+
+          '分享六位挑战码，好友可挑战同一张图。\n本局不计收益。',
+          ()=>{lobby();detail(t);},'再战与分享',lobby);
+        return;
+      }
       if(partyMatch?.round>0 && partyMatch.room_id===s.room_id) {
         const id=s.room_id;
         dialog(result,title(city)+'  ·  第 '+partyMatch.round+' 局  ·  '+seriesScore(partyMatch,s.winner_team),
