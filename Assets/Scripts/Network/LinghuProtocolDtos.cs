@@ -771,6 +771,7 @@ namespace Linghu.Network
     [Serializable]
     public struct WorkshopPuzzleDto
     {
+        public string challenge_code;
         public string puzzle_id;
         public string author_user_id;
         public string author_name;
@@ -799,6 +800,7 @@ namespace Linghu.Network
     [Serializable]
     public struct WorkshopSaveReqDto
     {
+        public int spec_revision;
         public string puzzle_id;
         public string title;
         public string hint;
@@ -818,6 +820,7 @@ namespace Linghu.Network
     [Serializable]
     public struct WorkshopPlayReqDto
     {
+        public int spec_revision;
         public string puzzle_id;
         public bool is_author_verify;
     }

@@ -63,7 +63,8 @@ namespace Linghu.Platform
             if (Uri.TryCreate(Application.absoluteURL, UriKind.Absolute, out var page) &&
                 (page.Scheme == "https" || page.IsLoopback))
                 link = " " + page.GetLeftPart(UriPartial.Path) + "?room=" + roomId;
-            GUIUtility.systemCopyBuffer = $"《灵葫大作战》房间码 {roomId}{link}";
+            string label = modeName == "workshop_puzzle" ? "挑战码" : "房间码";
+            GUIUtility.systemCopyBuffer = $"《灵葫大作战》{label} {roomId}{link}";
             return true;
         }
 

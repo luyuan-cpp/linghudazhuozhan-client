@@ -44,6 +44,7 @@ namespace Linghu.Gameplay
                 "可单挑，也可邀一名好友迎战两名对手。\n选已存模板或限泡残局，或自定新规则。\n收到挑战码？在好友开黑页输入即可。",
                 PartyIcon, "模板与残局", () => WorkshopCatalog("menu"));
             Alternate("创建模板", () => EditTemplate(new int[8], 0));
+            EditorExtra("我的残局", MyPuzzles);
         }
 
         private void EditTemplate(int[] v, int step)

@@ -162,6 +162,7 @@ namespace Linghu.Gameplay
 
         private void Update()
         {
+            if (_editing) ReadEditor();
             ReadCode();
             ReadSquadInput();
             if (_calloutTimer > 0f)
@@ -233,12 +234,12 @@ namespace Linghu.Gameplay
             }
             if (btnToggleMute != null) btnToggleMute.onClick.AddListener(() => { audioController?.ToggleMute(); UpdateMuteIcon(); SetStatus(audioController != null && audioController.IsMuted ? "已静音" : "声音已开启"); });
             if (btnClarityMode != null) btnClarityMode.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenSettings(); });
-            if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(TriggerPlaceBubble);
+            if (btnPlaceBubble != null) btnPlaceBubble.onClick.AddListener(() => { if (_editing) FinishEdit(false); else TriggerPlaceBubble(); });
             if (btnUseNeedle != null) btnUseNeedle.onClick.AddListener(TriggerUseNeedle);
             if (btnKickBubble != null) btnKickBubble.onClick.AddListener(() => inputController?.TriggerVirtualKick());
             if (btnPushBox != null) btnPushBox.onClick.AddListener(() => inputController?.TriggerVirtualPush());
-            if (btnBackToLobby != null) btnBackToLobby.onClick.AddListener(() => { audioController?.PlayUiClick(); ReturnToLobby(); });
-            if (btnSettlementClose != null) btnSettlementClose.onClick.AddListener(() => { audioController?.PlayUiClick(); ReturnToLobby(); });
+            if (btnBackToLobby != null) btnBackToLobby.onClick.AddListener(() => { audioController?.PlayUiClick(); ExitPuzzleOrMatch(); });
+            if (btnSettlementClose != null) btnSettlementClose.onClick.AddListener(() => { audioController?.PlayUiClick(); ExitPuzzleOrMatch(); });
 
             WireTouchHold(btnTouchUp, "N");
             WireTouchHold(btnTouchDown, "S");
@@ -272,6 +273,7 @@ namespace Linghu.Gameplay
             if (inputController == null) return;
             inputController.OnMoveDirectionChanged += dir =>
             {
+                if (_editing) { MoveBrush(dir); return; }
                 if (_sandbox.IsActive) _sandbox.SetMove(dir);
                 else
                 {
@@ -284,11 +286,13 @@ namespace Linghu.Gameplay
             inputController.OnUseNeedlePressed += TriggerUseNeedle;
             inputController.OnKickBubblePressed += () =>
             {
+                if (_editing) { _brush = (_brush + 1) % 3; DrawDraft(); return; }
                 if (_sandbox.IsActive) _sandbox.KickBubble();
                 else networkClient?.SendBattleCommand("kick_bubble");
             };
             inputController.OnPushBoxPressed += () =>
             {
+                if (_editing) { if (_undo.Count > 0) _draft = _undo.Pop(); DrawDraft(); return; }
                 if (_sandbox.IsActive) _sandbox.PushBox();
                 else networkClient?.SendBattleCommand("push_box");
             };
@@ -297,12 +301,14 @@ namespace Linghu.Gameplay
 
         private void TriggerPlaceBubble()
         {
+            if (_editing) { Paint(_cursorX, _cursorY); return; }
             if (_sandbox.IsActive) _sandbox.PlaceBubble();
             else networkClient?.SendBattleCommand("place_bubble");
         }
 
         private void TriggerUseNeedle()
         {
+            if (_editing) { _undo.Push(_draft); _draft.bubble_limit = _draft.bubble_limit % 20 + 1; DrawDraft(); return; }
             if (_sandbox.IsActive) _sandbox.UseNeedle();
             else networkClient?.SendBattleCommand("use_needle");
         }
@@ -399,6 +405,7 @@ namespace Linghu.Gameplay
 
         public void OpenFeatureModal(string title, string subtitle, string caption, string body, string spriteKey, string confirmLabel, System.Action onConfirm)
         {
+            if (_editorExtra != null) _editorExtra.gameObject.SetActive(false);
             if (RequireIcon(spriteKey, () => OpenFeatureModal(title, subtitle, caption, body, spriteKey, confirmLabel, onConfirm))) return;
             ResetCityRequest();
             if (featureModalPanel == null || btnFeatureModalConfirm == null)
@@ -429,6 +436,7 @@ namespace Linghu.Gameplay
 
         public void CloseFeatureModal()
         {
+            if (_editorExtra != null) _editorExtra.gameObject.SetActive(false);
             CloseParty();
             ResetCityRequest();
             _featureModalAction = null;
@@ -940,6 +948,12 @@ namespace Linghu.Gameplay
                 if (settlementText != null)
                 {
                     settlementText.text = won ? "大获全胜！" : (lost ? "再接再厉！" : "势均力敌！");
+                    if (_trial)
+                    {
+                        _trialWon = won;
+                        settlementText.text = won ? "试玩通过 · 查看发布与挑战码" : "未通过 · 草稿已保留";
+                        Label(btnSettlementClose, won ? "查看发布" : "返回编辑");
+                    }
                     ConfigureRematch(snap);
                     if (!string.IsNullOrEmpty(_playedCode))
                     {
