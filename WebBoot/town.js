@@ -8,9 +8,24 @@ export async function start() {
   const {art:files, sounds} = manifest;
   const c=document.getElementById('game'), ctx=c.getContext('2d',{alpha:false});
   const art={}, audio={};
-  await Promise.all(Object.entries(files).map(async ([key,url])=>{
-    const image=new Image();image.src=url;await image.decode();art[key]=image;
-  }));
+  // Keep the first frame within the connection budget of small serving hosts.
+  // Only retry the failed image, never redownload the engine or the entire pack.
+  const images=Object.entries(files);
+  async function loadImages() {
+    while(images.length) {
+      const [key,url]=images.pop();
+      for(let attempt=0;;attempt++) {
+        const image=new Image();
+        image.src=url;
+        try {await image.decode();art[key]=image;break;}
+        catch(e) {
+          if(attempt>=2) throw e;
+          await new Promise(done=>setTimeout(done,180*(attempt+1)));
+        }
+      }
+    }
+  }
+  await Promise.all(Array.from({length:4},loadImages));
   await document.fonts.load('28px Town');
   for(const [id,url] of Object.entries(sounds)) audio[id]=new Audio(url);
   function playSound(key) {
