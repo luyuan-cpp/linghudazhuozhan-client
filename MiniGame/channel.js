@@ -19,7 +19,8 @@ exports.channel = function channel(sdk, config, status, snapshot) {
     const reply = await call(sdk,'request',{url:origin+'/api/v1/'+route,method:'POST',
       data,header,timeout:10000,dataType:'json'},11000);
     if (reply.statusCode === 401 && token && session?.token === token) session = null;
-    if (reply.statusCode!==200 || reply.data?.ok!==true) throw Error('platform rejected request');
+    const pending = route==='rooms/rematch' && reply.statusCode===202 && reply.data?.pending===true;
+    if ((reply.statusCode!==200 && !pending) || reply.data?.ok!==true) throw Error('platform rejected request');
     return reply.data;
   }
   async function exchange() {

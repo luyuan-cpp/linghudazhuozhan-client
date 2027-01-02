@@ -96,7 +96,8 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     return ++generation;
   }
   function partyError() {
-    lobby();status('房间已满、已关闭或连接失败，请检查房间码');
+    const again=party?.round>1;
+    lobby();status(again?'有人离开、再战已过期或网络中断，可重新建房':'房间已满、已关闭或连接失败，请检查房间码');
   }
   async function lookup(code) {
     const g=connecting();
@@ -125,6 +126,31 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       waitRoom();watch();
     } catch {if(g===generation) partyError();}
   }
+  function decline(id) {
+    net.api('rooms/rematch',{room_id:id,decline:true}).catch(()=>{});
+    lobby();
+  }
+  async function rematch(id) {
+    lobby();
+    const g=++generation;
+    dialog('原班再战','正在核对上局比分','请稍候…',null,'连接中',()=>decline(id),'取消');
+    try {
+      for(let attempt=0;attempt<8;attempt++) {
+        if(g!==generation) return;
+        const result=await net.api('rooms/rematch',{room_id:id});
+        if(result.pending) {await new Promise(done=>setTimeout(done,400));continue;}
+        const r=result.room;
+        if(g!==generation) {
+          net.api('rooms/leave',{room_id:r.room_id}).catch(()=>{});
+          return;
+        }
+        if(!r || r.round<2 || r.room_id===id || r.map_id!==mapId(city)) throw Error();
+        party=r;notice='';waitRoom();watch();return;
+      }
+    } catch { /* Retry without silently changing the roster. */ }
+    if(g===generation) dialog('再战未确认','原班再战','请等待上局结算后重试。\n若有人离开或已超过三分钟，请重新建房。',
+      ()=>rematch(id),'重试',()=>{decline(id);partyMenu();},'重新建房',()=>decline(id));
+  }
   function leaveRoom() {
     if(!party) return;
     clearTimeout(pollTimer);
@@ -138,10 +164,18 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     const canStart=r.members.length>1&&(!duo||full)&&r.members.every(m=>m.ready);
     const guests=r.members.filter(m=>m.user_id!==r.host_user_id);
     const next=guests[(guests.findIndex(m=>m.team_id===1)+1)%3];
-    const list=r.members.map((m,i)=>(duo?(i+1)+'  '+teamName(m)+'   ':'')+(m.user_id===r.host_user_id?'房主':m.ready?'已准备':'待准备')+'   '+
+    const list=r.members.map((m,i)=>(duo||r.round>1?(i+1)+'  '+teamName(m)+'   ':'')+(m.user_id===r.host_user_id?(m.ready?'房主':'等房主'):m.ready?'已准备':'待准备')+'   '+
       (m.user_id===net.user?'我':m.nickname.replace(/[\r\n]/g,' ').slice(0,12))).join('\n');
     const locked=busy||r.status!=='waiting';
     const label=locked?'连接中':duo&&!full?'等满四人':host?(canStart?'开战':'等好友准备'):ready?'取消准备':'准备';
+    if(r.round>1) {
+      const count=r.members.filter(m=>m.ready).length;
+      dialog('原班再战  ·  第 '+r.round+' 局',title(city)+'  ·  '+seriesScore(r)+'  ·  已确认 '+count+'/'+r.members.length,
+        list+'\n'+(notice||'全员确认后由房主开战，离开会解散再战。'),
+        locked||(host&&!canStart)?null:()=>roomAction(host?'start':'ready',!ready),label,
+        busy?()=>{}:lobby,'退出再战');
+      return;
+    }
     dialog('房间码  '+r.room_code,(duo?'2v2  ·  ':'')+title(city)+'   ·   '+r.members.length+'/4   ·   关闭即退出',
       list+'\n'+(notice||(duo&&full?'换搭档后，所有队员需重新准备':'')), locked||(duo&&!full)||(host&&!canStart)?null:()=>roomAction(host?'start':'ready',!ready), label,
       async()=>{
@@ -180,7 +214,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       else {
         if(result.room_id!==id) throw Error();
         net.connect(id,result);
-        party=null;partyMatch=true;online=true;user=net.user;page='battle';frame=null;guide=null;
+        partyMatch=party;party=null;online=true;user=net.user;page='battle';frame=null;guide=null;
         message='正在连接灵葫堂…';keyMove=padMove=0;pointer=null;close();return;
       }
     } catch {
@@ -447,6 +481,11 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       pic('callout_banner',banner);text(hint,child(banner,'calloutTextInBanner'),26);
     }
   }
+  function seriesScore(room,winner) {
+    const jade=(room.jade_wins||0)+(winner===1?1:0), red=(room.red_wins||0)+(winner===2?1:0);
+    const draws=(room.draws||0)+(winner===0?1:0);
+    return '青队 '+jade+' 比 '+red+' 朱队'+(draws?'  ·  平 '+draws:'');
+  }
   function update(s) {
     if(page!=='battle' || dialogState) return;
     if(online) for(const ev of s.events||[]) {
@@ -459,7 +498,15 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       const duo=squad(s);
       const stats=duo?teamName(duo.me)+' · 救援 '+(duo.me.rescues+duo.mate.rescues)+' 次'+(duo.me.combo_used?' · 双葫开阵':'')+'\n':'';
       const won=s.players.find(p=>p.user_id===user)?.team_id===s.winner_team;
-      dialog(!s.winner_team?'平局':won?'胜利':'再接再厉',title(city)+' · 本局结束',
+      const result=!s.winner_team?'平局':won?'胜利':'再接再厉';
+      if(partyMatch?.round>0 && partyMatch.room_id===s.room_id) {
+        const id=s.room_id;
+        dialog(result,title(city)+'  ·  第 '+partyMatch.round+' 局  ·  '+seriesScore(partyMatch,s.winner_team),
+          stats+'三分钟内可原班再战，保留分队和比分。\n全员确认后开战，技能和金针重置。',
+          ()=>rematch(id),'原班再战',()=>decline(id));
+        return;
+      }
+      dialog(result,title(city)+' · 本局结束',
         partyMatch?stats+'对局已结束。\n可重新建房，邀请好友再战。':'对局已结束。\n可以原地再来一局，或返回大厅切换城镇。',
         partyMatch?()=>{lobby();partyMenu();}:()=>fight(city,s.mode,online),partyMatch?'好友开黑':'再来一局',lobby);
     }
