@@ -209,7 +209,7 @@ namespace Linghu.Gameplay
             if (btnPassClaim != null) btnPassClaim.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("游历手记 · 双卷书架", "永不过期 · 绝不赛季清零 · 4周回归蓄水池", "新春双卷游历手记", "【反「像上班」核心设计】\n• 无每日签到、无定点领体力、无日清一条龙焦虑\n• 双卷永不过期：随时自由切换书卷进度，满点自动顺延\n• 暂时忙碌离开数周，回归自动累积 4 周滚存蓄水池", "ui/spring-festival-v2/results/victory.png", "领取手记奖励", OnClickClaimPass); });
             if (btnSeasonRetro != null) btnSeasonRetro.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("六季轮换与徽章回溯", "全历史徽章永不绝版 · 溢出积分自动补领往期", "六季永恒徽章册", "【绝版焦虑终结机制】\n• 6 大节气主题赛季循环轮换，每期仅需轻松对局即可满点\n• 满点后的溢出积分自动流向你指定的任意往期赛季徽章\n• 所有历史荣誉徽章均可通过正常游玩 100% 免费收集", "ui/spring-mode-badges-v1/classic.png", "查询赛季进度", OnClickSeasonState); });
             if (btnWeekendCup != null) btnWeekendCup.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("周末杯 · 冠军穿搭橱窗", "0押注纯助威 · 严禁对赌 · 外观可免费试用一局", "周末杯冠军橱窗", "【轻松观赛与外观共赏】\n• 周末杯支持 0 玉璧免费助威打 call（严禁任何形式对赌押注）\n• 冠军穿搭橱窗自动生成穿搭码 LH1:...，支持 单件免费试用一局\n• 已有件自动扣除，缺件享 85 折一键抄作业补齐", "ui/spring-wardrobe-portraits-v1/sun-wukong/sunset.png", "免费助威 / 查看", OnClickWeekendCupAndShowcase); });
-            if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); OpenFeatureModal("15×13 自证残局工坊", "作者亲自打通才可发布 · 零数值益智解谜", "玩家自证残局挑战", "【公平解谜创意工坊】\n• 自由摆放 15×13 格石墙、木箱与限定泡泡数\n• 独创「自证机制」：作者必须通过权威服亲自通关才可自动发布\n• 挑战玩家精选残局零体力消耗，通关可为作者点赞", "ui/spring-mode-badges-v1/push.png", "开局挑战残局", OnClickWorkshopPlay); });
+            if (btnWorkshop != null) btnWorkshop.onClick.AddListener(() => { audioController?.PlayUiClick(); WorkshopHome(); });
             if (btnFeatureModalCancel != null) btnFeatureModalCancel.onClick.AddListener(() => { audioController?.PlayUiClick(); CityCancelOrCycle(); });
             if (btnFeatureModalCloseX != null) btnFeatureModalCloseX.onClick.AddListener(() => { audioController?.PlayUiClick(); CloseFeatureModal(); });
             if (btnFeatureModalConfirm != null) btnFeatureModalConfirm.onClick.AddListener(() => { audioController?.PlayUiClick(); ConfirmModal(); });
@@ -881,33 +881,7 @@ namespace Linghu.Gameplay
             }));
         }
 
-        public void OnClickWorkshopPlay()
-        {
-            if (string.IsNullOrEmpty(networkClient?.AuthToken))
-            {
-                SetStatus("残局工坊需先点击「登录灵葫堂」联机挑战（或点「离线演武」直接单机开打）");
-                return;
-            }
-            if (RequireBattle("workshop_puzzle", OnClickWorkshopPlay)) return;
-            StartCoroutine(networkClient.GetJson<WorkshopListRespDto>("/api/v1/workshop/list", (ok, resp, err) =>
-            {
-                if (!ok || !resp.ok || resp.puzzles == null || resp.puzzles.Length == 0)
-                {
-                    SetStatus("残局工坊暂无已自证发布关卡：" + err);
-                    return;
-                }
-                var top = resp.puzzles[0];
-                StartCoroutine(networkClient.PostJson<WorkshopPlayReqDto, WorkshopPlayRespDto>("/api/v1/workshop/play",
-                    new WorkshopPlayReqDto { puzzle_id = top.puzzle_id, is_author_verify = false }, (pok, presp, perr) =>
-                    {
-                        if (!pok || !presp.ok) { SetStatus("残局开局失败：" + perr); return; }
-                        _activeRoomId = presp.room_id;
-                        EnterBattleUi();
-                        SetStatus($"残局工坊【{top.title}】开战！（限泡:{top.bubble_limit}，零数值解谜）");
-                        networkClient.ConnectBattle(presp.battle_ws_url, presp.room_id, presp.ticket);
-                    }));
-            }));
-        }
+        public void OnClickWorkshopPlay() => WorkshopCatalog("menu");
 
         private void HandleBattleSnapshot(BattleSnapshotDto snap)
         {
@@ -967,6 +941,11 @@ namespace Linghu.Gameplay
                 {
                     settlementText.text = won ? "大获全胜！" : (lost ? "再接再厉！" : "势均力敌！");
                     ConfigureRematch(snap);
+                    if (!string.IsNullOrEmpty(_playedCode))
+                    {
+                        if (snap.mode == "workshop_puzzle") settlementText.text = won ? "破阵成功！" : "破阵未成";
+                        settlementText.text += "  挑战码 " + _playedCode;
+                    }
                     settlementText.text += _squadResult;
                     if (!_sandbox.IsActive && _profile.single_match_trial_item == TrialBubble)
                     {

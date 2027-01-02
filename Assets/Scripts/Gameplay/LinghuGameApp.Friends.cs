@@ -15,7 +15,7 @@ namespace Linghu.Gameplay
         [Serializable] private struct PartyRequest
         {
             public bool friend_room, ready, two_vs_two, decline;
-            public string partner_id;
+            public string partner_id, challenge_code;
             public int team_revision;
             public string room_code, room_id, mode, map_id, affix;
         }
@@ -25,10 +25,11 @@ namespace Linghu.Gameplay
         {
             public string room_code, room_id, host_user_id, mode, map_id, status, affix;
             public RoomMemberDto[] members;
+            public Challenge practice;
             public bool two_vs_two;
             public int team_revision, round, jade_wins, red_wins, draws;
         }
-        [Serializable] private struct PartyResponse { public bool ok, pending; public PartyRoom room; }
+        [Serializable] private struct PartyResponse { public bool ok, pending; public PartyRoom room; public Challenge challenge; }
 #pragma warning restore 0649
 
         private PartyRoom _party, _series;
@@ -76,6 +77,7 @@ namespace Linghu.Gameplay
 
         private void ResetSeries()
         {
+            _playedCode = null;
             if (_rematchButton != null)
             {
                 _rematchButton.gameObject.SetActive(false);
@@ -105,7 +107,7 @@ namespace Linghu.Gameplay
         private void PartyMenu()
         {
             OpenFeatureModal("好友开黑", "好友房 · 2 至 4 人", "六位房间码",
-                "切换模式可选 2v2 组队。\n全员准备后，由房主开战。\n也可以输入好友发来的房间码。",
+                "切换模式可选 2v2 组队。\n全员准备后，由房主开战。\n可输入房间码或工坊挑战码。",
                 PartyIcon, "创建房间", () => { _inviteMap = _citySelection * 2; PickPartyMap(); });
             Alternate("输入房间码", () => CodeEntry(""));
         }
@@ -135,7 +137,7 @@ namespace Linghu.Gameplay
 
         private void CodeEntry(string seed)
         {
-            OpenFeatureModal("加入房间", "输入好友分享的六位房间码", "好友邀请", "", PartyIcon, "加入房间", null);
+            OpenFeatureModal("加入房间", "输入六位房间码或挑战码", "好友邀请", "", PartyIcon, "加入房间", null);
             _codeInput = seed;
             if (TouchScreenKeyboard.isSupported && seed.Length == 0)
                 _numberKeyboard = TouchScreenKeyboard.Open("", TouchScreenKeyboardType.NumberPad, false, false, false, false, "六位房间码", 6);
@@ -166,7 +168,7 @@ namespace Linghu.Gameplay
         private void RefreshCode()
         {
             string code = _codeInput;
-            featureModalBodyText.text = "房间码\n" + code.PadRight(6, '_') + "\n确认后检查地图资源";
+            featureModalBodyText.text = "房间码或挑战码\n" + code.PadRight(6, '_') + "\n确认后检查地图资源";
             btnFeatureModalConfirm.interactable = code.Length == 6 && code[0] != '0';
             _featureModalAction = () => RequestParty("lookup", new PartyRequest { room_code = code });
         }
@@ -219,6 +221,7 @@ namespace Linghu.Gameplay
             }
             if (route == "lookup")
             {
+                if (!string.IsNullOrEmpty(response.challenge.code)) { ShowChallenge(response.challenge); yield break; }
                 request.room_id = response.room.room_id;
                 request.mode = response.room.mode;
                 _citySelection = Math.Max(0, Array.IndexOf(ClassicCities, response.room.map_id));
@@ -229,6 +232,14 @@ namespace Linghu.Gameplay
             _party = response.room;
             OpenFeatureModal("好友房", "", "", "", PartyIcon, "准备", null);
             RefreshParty();
+            if (route == "create" && !request.friend_room && !string.IsNullOrEmpty(_party.practice.code))
+            {
+                yield return PartyAction(_partyGeneration, "start");
+                if (string.IsNullOrEmpty(_party.room_id)) yield break;
+                CloseFeatureModal();
+                SetStatus("挑战启动失败，请稍后重试");
+                yield break;
+            }
             StartCoroutine(WatchParty(_partyGeneration));
         }
 
@@ -244,6 +255,9 @@ namespace Linghu.Gameplay
                 ? $"第 {_party.round} 局   ·   青 {_party.jade_wins} 比 {_party.red_wins} 朱   ·   平 {_party.draws}   ·   已确认 {ready}/{_party.members.Length}"
                 : $"房间码  {_party.room_code}    ·    {_party.members.Length}/4    ·    关闭即退出";
             bool full = _party.two_vs_two && _party.members.Length == 4;
+            bool practice = !string.IsNullOrEmpty(_party.practice.code);
+            if (practice)
+                featureModalSubtitleText.text = $"房间码  {_party.room_code}    ·    {_party.members.Length}/2   ·   两人对战双 AI";
             featureModalCaptionText.text = _party.two_vs_two ? (full ? "2v2 · 换队需重新准备" : "2v2 · 等待满员")
                 : PartyHost ? "我是房主" : "等待房主开战";
             if (again)
@@ -253,11 +267,13 @@ namespace Linghu.Gameplay
             }
             else if (full && PartyHost) Alternate("换搭档", NextPartner);
             else Alternate("复制邀请", ShareParty);
+            if (practice) featureModalCaptionText.text = _party.practice.title;
             featureModalBodyText.richText = false;
             featureModalBodyText.text = string.Join("\n", Array.ConvertAll(_party.members, m =>
                 (_party.two_vs_two ? (m.team_id == 1 ? "青 " : "朱 ") : "") +
                 (m.user_id == _party.host_user_id ? (m.ready ? "房主 " : "等房主 ") : m.ready ? "已准备 " : "未准备 ") +
                 (m.user_id == _profile.user_id ? "我" : m.nickname)));
+            if (practice) featureModalBodyText.text += "\n挑战码 " + _party.practice.code + "\n" + Describe(_party.practice);
             btnFeatureModalConfirm.GetComponentInChildren<TMP_Text>(true).text = PartyHost ? "开战" : MyReady ? "取消准备" : "准备";
             btnFeatureModalConfirm.interactable = !_partyBusy && _party.status == "waiting" && (!_party.two_vs_two || full) && (!PartyHost || CanStartParty);
         }
@@ -336,6 +352,7 @@ namespace Linghu.Gameplay
                 {
                     _activeRoomId = id;
                     _selectedAffix = _party.affix;
+                    _playedCode = _party.practice.code;
                     _series = _party.mode == "classic_pvp" && _party.round > 0 ? _party : default;
                     _party = default;
                     CloseFeatureModal();
