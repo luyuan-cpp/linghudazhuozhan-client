@@ -68,11 +68,149 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   const personas=['trickster','rusher','farmer'],levels=['normal','casual','master'],rules=['chain_fire','standard','speed_festival','treasure_drop'];
   const fields=['阵名上','阵名下','对手','难度','时长','规则','军师','彩蛋'];
   let challenge=null;
+  // Author boards share the normal battle assets and input surface, never a local win flag.
+  let draft, undo, brush, cursor;
+  const brushes=['木箱','石墙','擦除'];
+  const summary=p=>'木箱 '+p.crates.length+' 个    石墙 '+(p.walls?.length||0)+' 块    限用 '+p.bubble_limit+' 泡';
+  function newBoard() {
+    openBoard({title:'道友残局',puzzle_id:'',spec_revision:0,bubble_limit:3,crates:[],walls:[]});
+  }
+  function myList(list,i=0) {
+    if(!list.length) return dialog('我的残局','先试玩，通关自动发布',
+      '点格摆放木箱或石墙，同格再点即可移除。\n左上角是起点，限泡数可调为 1 到 20。\n可只存草稿，通关后再分享挑战码。',
+      newBoard,'新建残局',workshop,'返回工坊');
+    const p=list[i], code=p.challenge_code;
+    dialog('我的残局','第 '+(i+1)+' / '+list.length+' 题    ·    第 '+p.spec_revision+' 版',
+      summary(p)+'\n'+(code?'已发布  ·  挑战码 '+code:'草稿  ·  仅自己可见')+'\n'+(code?'分享给好友，或重新编辑。':'继续编辑，试玩通关即可发布。'),
+      ()=>code?published(p):openBoard(p),code?'查看分享':'继续编辑',
+      ()=>myList(list,(i+1)%list.length),'下一题',workshop,
+      list.length<10?{label:'新建残局',run:newBoard}:null);
+  }
+  async function mine(proof) {
+    const g=connecting();
+    try {
+      await net.login();
+      for(let step=0;step<6 && g===generation;step++) {
+        const {puzzles}=await net.api('workshop/mine',{});
+        if(g!==generation) return;
+        if(!proof) return myList(puzzles);
+        const p=puzzles.find(x=>x.puzzle_id===proof.puzzle_id && x.spec_revision===proof.spec_revision);
+        if(!p) break;
+        if(p.status==='published' && codeOK(p.challenge_code)) return published(p);
+        await new Promise(resolve=>setTimeout(resolve,650));
+      }
+    } catch {}
+    if(g===generation) dialog('我的残局','暂未确认发布状态','请稍后重新查询我的残局，核对版本和挑战码。',()=>mine(),'重新查询',workshop,'返回工坊');
+  }
+  function published(p,note='') {
+    dialog('已发布','挑战码  '+p.challenge_code+'    ·    第 '+p.spec_revision+' 版',
+      summary(p)+'\n好友可在「好友开黑」里输入六位码。\n保存修改后旧码将失效。\n'+note,async()=>{
+        const d=dialogState;
+        try {await share(p.challenge_code,true);if(d===dialogState) published(p,mini?'挑战码 '+p.challenge_code:'已复制挑战链接');}
+        catch {if(d===dialogState) published(p,'请分享挑战码 '+p.challenge_code);}
+      },'分享挑战',()=>mine(),'我的残局',lobby,{label:'重新编辑',run:()=>openBoard(p)});
+  }
+  function openBoard(p) {
+    gate.travel('main',()=>{
+      draft={...p,walls:p.walls||[]}; undo=[];brush=0;cursor=[2,1];
+      page='editor';city='main';frame=null;message='点格摆放，同格移除。点击木箱按钮切换工具。';close();
+    });
+  }
+  function change(patch) {
+    if(undo.length>=100) undo.shift();
+    undo.push(draft);
+    draft={...draft,...patch};message='';draw();
+  }
+  function paint(x,y) {
+    if(x===1 && y===1) return status('左上角是起点，请留空');
+    cursor=[x,y];
+    const keep=c=>c.x!==x || c.y!==y;
+    const crates=draft.crates.filter(keep),walls=draft.walls.filter(keep);
+    if(brush===0 && crates.length===draft.crates.length) crates.push({x,y});
+    if(brush===1 && walls.length===draft.walls.length) walls.push({x,y});
+    if(crates.length>40 || walls.length>40) return status('木箱与石墙各最多 40 个');
+    if(brush===2 && crates.length===draft.crates.length && walls.length===draft.walls.length) return draw();
+    change({crates,walls});
+  }
+  function editInput(bit) {
+    message='';
+    if(bit>0 && bit<5) {
+      cursor=[Math.min(13,Math.max(1,cursor[0]+(bit===4)-(bit===3))),
+              Math.min(11,Math.max(1,cursor[1]+(bit===2)-(bit===1)))];
+    } else if(bit===8) return paint(...cursor);
+    else if(bit===16) brush=(brush+1)%3;
+    else if(bit===32) {if(undo.length) draft=undo.pop();else message='没有可撤销的操作';}
+    else if(bit===64) return change({bubble_limit:draft.bubble_limit%20+1});
+    else if(bit===128) return finishEdit();
+    draw();
+  }
+  function exitEditor() {
+    if(!undo.length) return lobby();
+    dialog('退出编辑','本次未保存的修改将丢失','已保存的版本不受影响。',close,'继续编辑',lobby,'放弃修改',close);
+  }
+  function finishEdit() {
+    if(!draft.crates.length) return status('请先摆放一个木箱');
+    if(!undo.length && draft.challenge_code) {lobby();return published(draft);}
+    dialog('试玩发布',summary(draft),
+      '试玩将先保存草稿。通关后自动发布。\n未通关可以继续修改，再次尝试。'+
+      (draft.status==='published'?'\n保存后，之前分享的挑战码将失效。':''),
+      ()=>submitBoard(true),'试玩发布',()=>submitBoard(false),'只存草稿',close,{label:'继续编辑',run:close});
+  }
+  async function submitBoard(playNow) {
+    const g=connecting();
+    try {
+      await net.login();
+      if(g!==generation) return;
+      if(undo.length || !draft.puzzle_id) {
+        const {puzzle_id,spec_revision,title,hint,tile_theme,bubble_limit,crates,walls}=draft;
+        const {puzzle}=await net.api('workshop/save',{puzzle_id,spec_revision,title,hint,tile_theme,bubble_limit,crates,walls});
+        if(g!==generation) return;
+        draft={...puzzle,walls:puzzle.walls||[]};undo=[];
+      }
+      if(!playNow) return dialog('草稿已保存','仅自己可见  ·  第 '+draft.spec_revision+' 版',summary(draft)+
+        '\n现在试玩，清空木箱后自动发布。',()=>submitBoard(true),'试玩发布',close,'继续编辑',lobby);
+      const {puzzle_id,spec_revision}=draft;
+      const ticket=await net.api('workshop/play',{puzzle_id,spec_revision,is_author_verify:true});
+      if(g!==generation) return;
+      if(!ticket.is_author_verify || ticket.puzzle_id!==puzzle_id) throw Error();
+      net.connect(ticket.room_id,ticket);
+      challenge={...draft,trial:true};online=true;user=net.user;page='battle';frame=null;guide=false;
+      message='正在进入试玩…';keyMove=padMove=0;pointer=null;close();
+    } catch {
+      if(g===generation) dialog('未能完成','请检查网络或版本变化','最多可存 10 道题。可以继续编辑或重新读取。',close,'继续编辑',()=>{lobby();mine();},'重新读取',close);
+    }
+  }
+  function editorHud(tile,left,top,unit,bar,dpad,buttons,child,group) {
+    const p=draft;
+    for(let y=1;y<=11;y++) for(let x=1;x<=13;x++) {
+      const r=[left+x*tile,top+y*tile,tile,tile];
+      ctx.fillStyle=(x+y)%2?'rgba(56,37,13,.09)':'rgba(255,248,216,.16)';
+      ctx.fillRect(...r);
+      if(x===cursor[0] && y===cursor[1]) {
+        ctx.lineWidth=4;ctx.strokeStyle='#ad5019';ctx.beginPath();ctx.rect(...r);ctx.stroke();
+      }
+      hit(r,()=>paint(x,y));
+    }
+    unit('guan-yus',1.5,1.5,1.25);
+    for(const c of p.crates) unit('crate',c.x+.5,c.y+.5);
+    for(const c of p.walls) unit('wall',c.x+.5,c.y+.5);
+    text('逐格编辑    ·    '+summary(p),child(bar,'hudTextInTopBar'),32,cream);
+    button('btn_back',child(bar,'btnBackInTopBar'),'退出编辑',exitEditor,cream);
+    ['Up','Down','Left','Right'].forEach((dir,i)=>hit(child(dpad,'dpad'+dir+'InDpad'),()=>editInput(i+1)));
+    button('btn_place_bubble',child(buttons,'btnPlaceBubbleInActions'),'完成',finishEdit,cream,42);
+    button('btn_kick_bubble',child(buttons,'btnKickBubbleInActions'),brushes[brush]+'   ›',()=>editInput(16),cream);
+    button('btn_push_box',child(buttons,'btnPushBoxInActions'),'撤销',()=>editInput(32));
+    button('btn_use_needle',child(buttons,'btnUseNeedleInActions'),'限泡 '+p.bubble_limit+'   ›',()=>editInput(64),cream);
+    const banner=group('calloutBanner');
+    pic('callout_banner',banner);
+    text(message||'点格摆放 · 同格移除 · 右下角切换工具与限泡数',child(banner,'calloutTextInBanner'),26);
+  }
   function workshop() {
     dialog('战术工坊','灵葫镇  ·  六位挑战码  ·  不计收益',
-      '自定对手和规则，独自试招或双人迎战。\n也能选限泡残局，分享给好友同图破阵。\n收到挑战码？在「好友开黑」里输入即可。',
+      '\n\n自定对手和规则，独自试招或双人迎战。\n收到挑战码？在「好友开黑」里输入即可。',
       ()=>catalog('menu'),'模板与残局',()=>edit(Array(8).fill(0),0),'创建模板',close,
-      {label:mini?'推箱对战':'推箱演武',run:()=>fight(selected,'box_push')});
+      {label:mini?'推箱对战':'推箱演武',run:()=>fight(selected,'box_push')},
+      [{label:'我的残局   ·   逐格编辑与发布',run:()=>mine()}]);
   }
   function edit(v,start) {
     const label=i=>names[i][v[i]], title=label(0)+label(1);
@@ -480,7 +618,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     if(snap) {
       const wall=city==='desert'?'desert':'wall';
       if(snap.mode==='workshop_puzzle'||snap.walls?.length) {
-        for(const {x,y} of snap.walls) if(x>0 && y>0 && x<14 && y<12) unit(wall,x+.5,y+.5);
+        for(const {x,y} of snap.walls||[]) if(x>0 && y>0 && x<14 && y<12) unit(wall,x+.5,y+.5);
       } else for(let y=2;y<12;y+=2) for(let x=2;x<14;x+=2) unit(wall,x+.5,y+.5);
       for(const t of snap.triggers||[]) unit(t.element_id,t.grid_x+.5,t.grid_y+.5,t.active?1.16:.95);
       for(const o of snap.crates||[]) unit(city==='pig'?'pig':'crate',o.grid_x+.5,o.grid_y+.5);
@@ -546,6 +684,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     const child=([x,y],key)=>{const [dx,dy,w,h]=L.hud[key];return [x+dx,y+dy,w,h];};
     const bar=group('topBar'),dpad=group('dpad'),buttons=group('actionCluster');
     pic('top_bar',bar);pic('dpad_compass',dpad);
+    if(page==='editor') return editorHud(tile,left,top,unit,bar,dpad,buttons,child,group);
     const me=snap?.players.find(p=>p.user_id===user);
     let info=title(city)+'  ·  '+(online?'联机':'演武');
     if(duo) info+='  2v2 · '+teamName(me);
@@ -593,6 +732,14 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       const stats=duo?teamName(duo.me)+' · 救援 '+(duo.me.rescues+duo.mate.rescues)+' 次'+(duo.me.combo_used?' · 双葫开阵':'')+'\n':'';
       const won=s.players.find(p=>p.user_id===user)?.team_id===s.winner_team;
       const result=!s.winner_team?'平局':won?'胜利':'再接再厉';
+      if(challenge?.trial) {
+        const p=challenge;
+        lobby();
+        if(won) mine(p);
+        else dialog('试玩未通过','草稿已保留，尚未发布','剩余 '+(s.crates?.length||0)+' 个木箱。修改布局或增加限泡数后再试。',
+          ()=>openBoard(p),'返回编辑',()=>{openBoard(p);submitBoard(true);},'再试一次',lobby);
+        return;
+      }
       if(challenge) {
         const t=challenge;
         dialog(t.puzzle_id?(won?'破阵成功':'破阵未成'):result,t.title+'  ·  挑战码 '+t.code,
@@ -616,7 +763,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
   function draw() {
     targets.length=0;
     if(page==='home') home();
-    else if(page==='battle') battle();
+    else if(page==='battle'||page==='editor') battle();
     if(dialogState) modal();
     if(focus>=0 && targets[focus]) {
       ctx.strokeStyle='#ffec8a';ctx.lineWidth=5;ctx.beginPath();ctx.roundRect(...targets[focus].rect,24);ctx.stroke();
@@ -643,7 +790,7 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     if(!targets.length) return;
     focus=(focus<0?0:(focus+delta+targets.length)%targets.length);draw();
   }
-  function back(){ if(dialogState) dialogState.dismiss();else if(page==='battle') lobby(); }
+  function back(){ if(dialogState) dialogState.dismiss();else if(page==='editor') exitEditor();else if(page==='battle') lobby(); }
   events.addEventListener('keydown',e=>{
     if(e.ctrlKey||e.metaKey||e.altKey) return;
     const k=e.code;
@@ -651,6 +798,11 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
       if(/^(Digit|Numpad)[0-9]$/.test(k)) {e.preventDefault();if(!e.repeat) digit(k.slice(-1));return;}
       if(k==='Backspace') {e.preventDefault();entry(codeInput.slice(0,-1));return;}
       if(k==='Enter'&&focus<0) {e.preventDefault();if(codeOK(codeInput)) lookup(codeInput);return;}
+    }
+    if(page==='editor'&&!dialogState&&k!=='Escape') {
+      const bit=moves[k]||actions[k]||(k==='Enter'?128:0);
+      if(bit) {e.preventDefault();if(bit<5||!e.repeat) editInput(bit);}
+      return;
     }
     if(page==='battle'&&!dialogState&&(k==='KeyR'||k==='KeyT')) {
       if(!e.repeat) squadAction(k==='KeyR'?'rescue':'combo');
@@ -669,6 +821,12 @@ export function view({manifest, c, ctx, art, playSound, network, cityGate, event
     if(!device) {padMove=pressed=0;return;}
     const mask=device.buttons.reduce((v,b,i)=>b.pressed?v|(1<<i):v,0);
     const down=mask&~pressed;pressed=mask;
+    if(page==='editor'&&!dialogState) {
+      if(down&512) finishEdit();
+      else for(const [btn,bit] of [[4096,1],[8192,2],[16384,3],[32768,4],[1,8],[2,64],[4,16],[8,32]])
+        if(down&btn) editInput(bit);
+      return;
+    }
     if(down&512) back();
     if(page==='battle'&&!dialogState) {
       const [x,y]=device.axes;
